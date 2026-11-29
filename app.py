@@ -2,6 +2,7 @@
 
 執行：streamlit run app.py
 """
+import importlib
 import math
 from dataclasses import asdict
 
@@ -9,7 +10,14 @@ import altair as alt
 import pandas as pd
 import streamlit as st
 
-from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED, DISCLAIMER,
+import engine
+
+# Streamlit 更新程式時只重跑 app.py，可能沿用記憶體裡舊版的 engine，造成 ImportError；
+# 每次執行都重新載入 engine，確保用的是最新版本
+importlib.reload(engine)
+
+from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED,  # noqa: E402
+                    DISCLAIMER,
                     FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME, MAX_WEEKLY_HOURS,
                     MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, OWNER_PAY_NOTE,
                     OWNER_ROLES, RAMP_DEFAULT,
