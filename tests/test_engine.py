@@ -11,8 +11,8 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine import (CASES, EXAMPLE_STORE, NO_CAPITAL_TEXT, VERDICTS, Plan,  # noqa: E402
-                    calculation_details, default_ramp, evaluate, fmt_money, fmt_months)
+from engine import (CASES, EXAMPLE_STORE, NO_CAPITAL_TEXT, OWNER_ROLES, VERDICTS,  # noqa: E402
+                    Plan, calculation_details, default_ramp, evaluate, fmt_money, fmt_months)
 
 
 @pytest.fixture
@@ -112,12 +112,12 @@ def test_highlight_no_offset(example):
 
 
 def test_highlight_all_costs_below_average(example):
-    r = evaluate(replace(example, ft_salaries=[40_000], pt_hours=0, rent=15_000))
+    r = evaluate(replace(example, ft_salaries=[40_000], pt_staff=[], rent=15_000))
     assert r.highlights[2].startswith("三項成本率都不高於產業平均")
 
 
 def test_highlight_strained_zone(example):
-    r = evaluate(replace(example, ft_salaries=[40_000], pt_hours=40))
+    r = evaluate(replace(example, ft_salaries=[40_000], pt_staff=[(200, 40 * 12 / 52)]))
     assert r.splh_zone == "人力吃緊"
     assert "「人力吃緊」區間" in r.highlights[1]
 
@@ -168,13 +168,14 @@ def test_no_capital(example):
 
 
 def test_zero_hours(example):
-    r = evaluate(replace(example, ft_salaries=[], pt_hours=0, owner_hours=0))
+    r = evaluate(replace(example, ft_salaries=[], pt_staff=[], owner_weekly_hours=0))
     assert r.splh_zone == "—"
     assert r.highlights[1] == "總工時為 0，無法計算 SPLH。"
 
 
 @pytest.mark.parametrize("changes", [
     {"rent": -1}, {"weekday_ticket": -146}, {"ft_salaries": [-1]}, {"ramp": [-0.1]},
+    {"pt_staff": [(200, -1)]}, {"owner_weekly_hours": -1},
 ])
 def test_negative_inputs_rejected(example, changes):
     with pytest.raises(ValueError, match="不可為負數"):
@@ -209,7 +210,8 @@ def test_calculation_details(example):
     assert "假日：190 元 × 122 人 × 8.5 天 = 197,030 元" in d["營業額"]
     assert "食材：409,606 元 × 35.75% = 146,434 元" in d["變動成本"]
     assert "正職 1：45,000 元 × 1.20 = 54,000 元" in d["人事"]
-    assert "兼職：時薪 200 元 × 108.33 小時 × 1.20 = 26,000 元" in d["人事"]
+    assert "兼職 1：時薪 200 元 × 每週 17 小時 × 4.33 週 × 1.20 = 17,680 元" in d["人事"]
+    assert "兼職 2：時薪 200 元 × 每週 8 小時 × 4.33 週 × 1.20 = 8,320 元" in d["人事"]
     assert "合計：177,717 元" in d["固定成本"]
     assert any(line.endswith("= 69,132 元") for line in d["固定成本"])
     assert "老闆去上班的月薪：48,000 元" in d["機會成本"]
@@ -221,7 +223,75 @@ def test_calculation_details(example):
 
 
 def test_calculation_details_zero_hours(example):
-    p = replace(example, ft_salaries=[], pt_hours=0, pt_wage=0)
+    p = replace(example, ft_salaries=[], pt_staff=[])
     d = dict(calculation_details(p, evaluate(p)))
     assert "沒有員工" in d["人事"]
     assert "總工時為 0，無法計算 SPLH。" in d["SPLH 四個門檻"]
+
+
+# ---------------------------------------------------------------------------
+# 兼職逐人輸入
+# ---------------------------------------------------------------------------
+
+def test_part_timers_weekly_hours_match_old_monthly_total(example):
+    """作者門市兼職 17 + 8 小時／週，等於原本每月 25 × 52 ÷ 12 小時。"""
+    r = evaluate(example)
+    assert math.isclose(r.total_hours, 2 * 176 + 25 * 52 / 12)
+    assert fmt_money(r.labor_cost) == "128,000"
+
+
+def test_part_timer_low_wage_flagged_per_person(example):
+    r = evaluate(replace(example, pt_staff=[(200, 17), (180, 8)]))
+    check = next(c for c in r.legal_checks if c.name == "兼職時薪不低於基本時薪")
+    assert not check.passed and "兼職 2 180 元" in check.detail
+
+
+# ---------------------------------------------------------------------------
+# 老闆身分：領月薪時，經濟淨利加回月薪（不含法定負擔）
+# ---------------------------------------------------------------------------
+
+def test_owner_paid_adds_salary_back(example):
+    """把正職 1（45,000）改成老闆領月薪：人事、營業淨利不變，經濟淨利加回 45,000。"""
+    p = replace(example, ft_salaries=[40_000], owner_role=OWNER_ROLES[1], owner_salary=45_000)
+    r = evaluate(p)
+    base = evaluate(example)
+    assert fmt_money(r.labor_cost) == fmt_money(base.labor_cost)
+    assert fmt_money(r.cash_profit) == "69,132"
+    assert math.isclose(r.total_hours, base.total_hours)  # 老闆以 176 小時計，不重複
+    assert fmt_money(r.owner_take) == "114,132"
+    assert fmt_money(r.economic_profit) == "64,857"
+    assert r.verdict == base.verdict and r.payback_months == base.payback_months
+    assert all(c.passed for c in r.legal_checks)
+
+
+def test_owner_salary_below_minimum_wage_not_flagged(example):
+    p = replace(example, owner_role=OWNER_ROLES[1], owner_salary=20_000)
+    assert all(c.passed for c in evaluate(p).legal_checks)
+
+
+def test_owner_unpaid_salary_ignored_and_hours_counted(example):
+    p = replace(example, owner_salary=99_999, owner_weekly_hours=40)
+    r = evaluate(p)
+    assert fmt_money(r.economic_profit) == "19,857"
+    assert math.isclose(r.owner_monthly_hours, 40 * 52 / 12)
+    assert math.isclose(r.total_hours, evaluate(example).total_hours + 40 * 52 / 12)
+
+
+def test_owner_hourly_comparison(example):
+    r = evaluate(replace(example, owner_weekly_hours=40))
+    assert fmt_money(r.owner_hourly) == fmt_money(r.cash_profit / (40 * 52 / 12))
+    assert fmt_money(r.alt_hourly) == fmt_money(48_000 / 176)
+    assert math.isnan(evaluate(example).owner_hourly)  # 工時 0：不計算
+
+
+def test_owner_paid_calculation_details(example):
+    p = replace(example, ft_salaries=[40_000], owner_role=OWNER_ROLES[1], owner_salary=45_000)
+    d = dict(calculation_details(p, evaluate(p)))
+    assert "老闆：45,000 元 × 1.20 = 54,000 元" in d["人事"]
+    assert any("老闆領的薪水（加回）：45,000 元" in line for line in d["機會成本"])
+    assert any(line.endswith("= 64,857 元") for line in d["機會成本"])
+
+
+def test_invalid_owner_role_rejected(example):
+    with pytest.raises(ValueError):
+        evaluate(replace(example, owner_role="合夥"))

@@ -42,7 +42,9 @@ TAX_RATES = {
 
 FT_MULTIPLIER = 1.20  # 正職雇主法定負擔：勞保、健保、勞退、職保，2026 年約 19.8%
 PT_MULTIPLIER = 1.20  # 兼職雇主法定負擔：依投保方式約 1.16–1.26，取 1.20（勞動部、健保署 2026 年費率）
-FT_MONTHLY_HOURS = 176  # 正職每月工時（每週 40 小時 × 4.4 週）
+FT_MONTHLY_HOURS = 176  # 正職每月工時（每週 40 小時 × 4.4 週）；老闆領月薪時也以此計
+WEEKS_PER_MONTH = 52 / 12  # 每週工時換算每月：一年 52 週 ÷ 12 個月（約 4.33 週）
+MAX_WEEKLY_HOURS = 40  # 勞動基準法第 30 條：每週正常工時上限（兼職同樣適用）；超過只提醒
 CAPITAL_RATE = 0.017  # 資金機會成本年利率：臺灣銀行一年期定期存款一般牌告固定利率（2026）
 MOS_THRESHOLD = 0.20  # 安全邊際提示門檻：設計預設值，只用於風險說明，不影響結論
 
@@ -70,6 +72,13 @@ GITHUB_URL = "https://github.com/GuanYingLin/catering-startup-risk"
 DATA_UPDATED = "2026-11-25"  # 產業數據、法規參數與查證資料的最後更新日
 DISCLAIMER = "本工具為開店前試算，不構成投資或財務建議。"
 SPLH_ZONES = ("虧損", "獲利偏低", "健康", "人力吃緊")
+OWNER_ROLES = ("不領薪水", "領月薪")  # 老闆在店內的身分
+
+# 老闆支薪的處理（畫面說明與假設表共用）
+OWNER_PAY_NOTE = ("老闆領的月薪已算進人事成本，所以營業淨利（折舊前）不變；計算經濟淨利時再加回，"
+                  "代表老闆開店每月實拿「月薪＋營業淨利」。只加回月薪，不含法定負擔，"
+                  "因為那部分付給勞健保與勞退，不是老闆拿到的現金。三項檢查與回本月數仍看扣完薪水後的"
+                  "營業淨利，因為這筆薪水是店確實付出去的現金。")
 
 # 產業「營業利益率 + 折舊率」在畫面上的名稱（官方統計名稱見假設與資料來源表）
 INDUSTRY_MARGIN_NAME = "產業營業淨利率（折舊前）"
@@ -108,6 +117,14 @@ ASSUMPTIONS: list[tuple[str, str, str, str]] = [
      "健保若由店家投保，負擔更高。依投保方式約 1.16–1.26，預設取 1.20。可在進階設定調整"),
     ("設計假設", "正職每月工時", f"{FT_MONTHLY_HOURS} 小時",
      "每週 40 小時（勞動基準法第 30 條正常工時上限）× 每月 4.4 週"),
+    ("設計假設", "兼職每月工時", f"每週工時 × {WEEKS_PER_MONTH:.2f} 週",
+     "一年 52 週 ÷ 12 個月；依每位兼職的每週工時換算。勞基法沒有兼職每週 20 小時的上限，"
+     f"兼職與正職同樣適用每週正常工時 {MAX_WEEKLY_HOURS} 小時（勞動基準法第 30 條），超過只提醒"),
+    ("設計假設", "老闆支薪的處理", "經濟淨利加回老闆月薪，不含法定負擔", OWNER_PAY_NOTE
+     + "依法負責人不是勞工，不適用基本工資，因此老闆月薪不做基本工資檢查。"),
+    ("設計假設", "開店時薪與上班時薪", f"上班一個月以 {FT_MONTHLY_HOURS} 小時計",
+     "開店時薪 ＝ 老闆每月實拿 ÷ 老闆每月在店工時；上班時薪 ＝ 去上班的月薪 ÷ "
+     f"{FT_MONTHLY_HOURS} 小時。只比較時間，未計資金利息，完整比較看經濟淨利；不影響結論"),
     ("設計假設", "資金機會成本年利率", f"{CAPITAL_RATE:.1%}",
      "已查證：臺灣銀行一年期定期存款一般牌告固定利率 1.70%（2026）。"
      "以定存利率代表啟動資金不開店時的報酬。可在進階設定調整"),
@@ -151,10 +168,11 @@ class Plan:
     delivery_commission: float = 0.0
     tax_type: str = "小規模營業人（1%）"
     # C 人力
-    ft_salaries: list[float] = field(default_factory=list)
-    pt_wage: float = 0.0
-    pt_hours: float = 0.0
-    owner_hours: float = 0.0  # 算進總工時，不算進人事成本（老闆的成本放在機會成本）
+    ft_salaries: list[float] = field(default_factory=list)  # 正職（不含老闆）每人月薪
+    pt_staff: list[tuple[float, float]] = field(default_factory=list)  # 兼職每人（時薪, 每週工時）
+    owner_role: str = OWNER_ROLES[0]  # 不領薪水／領月薪
+    owner_salary: float = 0.0  # 老闆領月薪時的月薪；算進人事成本，經濟淨利再加回
+    owner_weekly_hours: float = 0.0  # 老闆不領薪水時的每週在店工時：算進總工時，不算進人事成本
     # D 固定費用
     rent: float = 0.0
     utilities: float = 0.0
@@ -211,6 +229,12 @@ class Result:
     contribution: float
     labor_cost: float
     fixed_cost: float
+    owner_paid: bool  # 老闆是否領月薪
+    owner_salary_addback: float  # 經濟淨利加回的老闆月薪（不領薪水時為 0）
+    owner_take: float  # 老闆每月實拿 ＝ 營業淨利（折舊前）＋ 老闆月薪
+    owner_monthly_hours: float  # 老闆每月在店工時
+    owner_hourly: float  # 開店時薪 ＝ 老闆每月實拿 ÷ 老闆每月在店工時（工時 0 時為 nan）
+    alt_hourly: float  # 上班時薪 ＝ 去上班的月薪 ÷ 176（未填時為 nan）
     cash_profit: float
     cash_margin: float
     opportunity_cost: float
@@ -278,9 +302,15 @@ def validate(p: Plan) -> None:
     numeric = {k: v for k, v in vars(p).items() if isinstance(v, (int, float))}
     bad = [k for k, v in numeric.items() if v < 0]
     bad += [f"ft_salaries[{i}]" for i, v in enumerate(p.ft_salaries) if v < 0]
+    bad += [f"pt_staff[{i}]" for i, (w, h) in enumerate(p.pt_staff) if w < 0 or h < 0]
     bad += [f"ramp[{i}]" for i, v in enumerate(p.ramp) if v < 0]
     if bad:
         raise ValueError(f"以下欄位不可為負數：{', '.join(bad)}")
+
+
+def pt_monthly_pay(wage: float, weekly_hours: float) -> float:
+    """一位兼職每月薪資（不含法定負擔）＝ 時薪 × 每週工時 × 52 ÷ 12。"""
+    return wage * weekly_hours * WEEKS_PER_MONTH
 
 
 def payback_with_ramp(capital: float, revenue: float, cm_rate: float, fixed_cost: float,
@@ -398,16 +428,27 @@ def evaluate(p: Plan) -> Result:
     cm_rate = 1 - variable_rate
     contribution = revenue * cm_rate
 
-    # 3. 人事成本與固定成本
-    labor_cost = (sum(p.ft_salaries) * p.ft_multiplier
-                  + p.pt_wage * p.pt_hours * p.pt_multiplier)
+    # 3. 人事成本與固定成本（老闆領月薪時，月薪比照正職算進人事成本）
+    if p.owner_role not in OWNER_ROLES:
+        raise ValueError(f"老闆身分必須是：{'、'.join(OWNER_ROLES)}")
+    owner_paid = p.owner_role == OWNER_ROLES[1]
+    owner_salary = p.owner_salary if owner_paid else 0.0
+    labor_cost = ((sum(p.ft_salaries) + owner_salary) * p.ft_multiplier
+                  + sum(pt_monthly_pay(w, h) for w, h in p.pt_staff) * p.pt_multiplier)
     fixed_cost = labor_cost + p.rent + p.utilities + p.other_fixed
 
     # 4. 營業淨利（折舊前）、營業淨利率（折舊前）、經濟淨利
     cash_profit = contribution - fixed_cost
     cash_margin = _safe_div(cash_profit, revenue)
     opportunity_cost = p.owner_alt_wage + p.capital * p.capital_rate / 12
-    economic_profit = cash_profit - opportunity_cost
+    owner_take = cash_profit + owner_salary  # 只加回月薪，不含法定負擔
+    economic_profit = owner_take - opportunity_cost
+
+    # 開店時薪與上班時薪（只比較時間，不影響結論）
+    owner_monthly_hours = (FT_MONTHLY_HOURS if owner_paid
+                           else p.owner_weekly_hours * WEEKS_PER_MONTH)
+    owner_hourly = _safe_div(owner_take, owner_monthly_hours)
+    alt_hourly = _safe_div(p.owner_alt_wage, FT_MONTHLY_HOURS)
 
     # 5. 損益平衡與安全邊際
     breakeven_revenue = fixed_cost / cm_rate if cm_rate > 0 else float("inf")
@@ -415,7 +456,8 @@ def evaluate(p: Plan) -> Result:
                         if math.isfinite(breakeven_revenue) else float("nan"))
 
     # 6. SPLH 區間（以總工時計算）
-    total_hours = len(p.ft_salaries) * FT_MONTHLY_HOURS + p.pt_hours + p.owner_hours
+    total_hours = (len(p.ft_salaries) * FT_MONTHLY_HOURS
+                   + sum(h for _, h in p.pt_staff) * WEEKS_PER_MONTH + owner_monthly_hours)
     splh = _safe_div(revenue, total_hours)
 
     def revenue_for_margin(margin: float) -> float:
@@ -487,10 +529,15 @@ def evaluate(p: Plan) -> Result:
         "正職月薪不低於基本工資", not low_ft,
         f"2026 年基本工資 {MIN_MONTHLY_WAGE_2026:,} 元"
         + (f"；低於者：{'、'.join(f'{s:,.0f}' for s in low_ft)} 元" if low_ft else "")))
-    if p.pt_hours:
+    # 老闆不是勞工，不適用基本工資，故老闆月薪不檢查
+    low_pt = [(i, w) for i, (w, h) in enumerate(p.pt_staff, start=1)
+              if h and w < MIN_HOURLY_WAGE_2026]
+    if any(h for _, h in p.pt_staff):
         legal_checks.append(Check(
-            "兼職時薪不低於基本時薪", p.pt_wage >= MIN_HOURLY_WAGE_2026,
-            f"2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元，本計畫 {p.pt_wage:,.0f} 元"))
+            "兼職時薪不低於基本時薪", not low_pt,
+            f"2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元"
+            + (f"；低於者：{'、'.join(f'兼職 {i} {w:,.0f} 元' for i, w in low_pt)}"
+               if low_pt else "")))
 
     # ---------------- 判斷表：三項通過標準 ----------------
     # 結論規則：第 1 項未通過 → 不可行；第 1 項通過、第 2 項未通過 → 不建議；
@@ -552,11 +599,14 @@ def evaluate(p: Plan) -> Result:
                      "人手可能不足以支撐預估營業額。")
     if economic_profit < 0:
         risks.append(f"經濟淨利為負：每月 {fmt_money(economic_profit)} 元，"
-                     "扣除老闆去上班的月薪與資金利息後，不如去上班。")
+                     "老闆開店每月實拿的錢，扣除去上班的月薪與資金利息後為負，不如去上班。")
 
     return Result(
         revenue=revenue, variable_rate=variable_rate, cm_rate=cm_rate,
         contribution=contribution, labor_cost=labor_cost, fixed_cost=fixed_cost,
+        owner_paid=owner_paid, owner_salary_addback=owner_salary, owner_take=owner_take,
+        owner_monthly_hours=owner_monthly_hours, owner_hourly=owner_hourly,
+        alt_hourly=alt_hourly,
         cash_profit=cash_profit, cash_margin=cash_margin, opportunity_cost=opportunity_cost,
         economic_profit=economic_profit, breakeven_revenue=breakeven_revenue,
         margin_of_safety=margin_of_safety, total_hours=total_hours, splh=splh,
@@ -616,11 +666,15 @@ def calculation_details(p: Plan, r: Result) -> list[tuple[str, list[str]]]:
         f"邊際貢獻率 {r.cm_rate:.2%}）",
     ]))
 
-    labor = [f"正職 {i}：{_num(s)} 元 × {p.ft_multiplier:.2f} = {fmt_yuan(s * p.ft_multiplier)}"
-             for i, s in enumerate(p.ft_salaries, start=1)]
-    if p.pt_hours or p.pt_wage:
-        labor.append(f"兼職：時薪 {_num(p.pt_wage)} 元 × {_num(p.pt_hours)} 小時 × "
-                     f"{p.pt_multiplier:.2f} = {fmt_yuan(p.pt_wage * p.pt_hours * p.pt_multiplier)}")
+    labor = []
+    if r.owner_paid:
+        labor.append(f"老闆：{_num(p.owner_salary)} 元 × {p.ft_multiplier:.2f} = "
+                     f"{fmt_yuan(p.owner_salary * p.ft_multiplier)}")
+    labor += [f"正職 {i}：{_num(s)} 元 × {p.ft_multiplier:.2f} = {fmt_yuan(s * p.ft_multiplier)}"
+              for i, s in enumerate(p.ft_salaries, start=1)]
+    labor += [f"兼職 {i}：時薪 {_num(w)} 元 × 每週 {_num(h)} 小時 × {WEEKS_PER_MONTH:.2f} 週 × "
+              f"{p.pt_multiplier:.2f} = {fmt_yuan(pt_monthly_pay(w, h) * p.pt_multiplier)}"
+              for i, (w, h) in enumerate(p.pt_staff, start=1) if w or h]
     if not labor:
         labor.append("沒有員工")
     labor.append(f"合計：{fmt_yuan(r.labor_cost)}（倍數為雇主法定負擔，見假設與資料來源）")
@@ -636,20 +690,42 @@ def calculation_details(p: Plan, r: Result) -> list[tuple[str, list[str]]]:
         f" − 固定成本 {fmt_yuan(r.fixed_cost)} = {fmt_yuan(r.cash_profit)}",
     ]))
 
-    sections.append(("機會成本", [
+    opportunity = [
         f"老闆去上班的月薪：{fmt_yuan(p.owner_alt_wage)}",
         f"資金利息：啟動資金 {fmt_yuan(p.capital)} × 年利率 {_rate(p.capital_rate)} ÷ 12 = "
         f"{fmt_yuan(p.capital * p.capital_rate / 12)}",
-        f"合計：{fmt_yuan(r.opportunity_cost)}；經濟淨利 ＝ {fmt_yuan(r.cash_profit)} − "
-        f"{fmt_yuan(r.opportunity_cost)} = {fmt_yuan(r.economic_profit)}",
-    ]))
+    ]
+    if r.owner_paid:
+        opportunity += [
+            f"老闆領的薪水（加回）：{fmt_yuan(r.owner_salary_addback)}（只加回月薪，不含法定負擔）",
+            f"合計：{fmt_yuan(r.opportunity_cost)}；經濟淨利 ＝ 營業淨利 {fmt_yuan(r.cash_profit)} ＋ "
+            f"老闆月薪 {fmt_yuan(r.owner_salary_addback)} − 機會成本 {fmt_yuan(r.opportunity_cost)}"
+            f" = {fmt_yuan(r.economic_profit)}",
+        ]
+    else:
+        opportunity.append(
+            f"合計：{fmt_yuan(r.opportunity_cost)}；經濟淨利 ＝ {fmt_yuan(r.cash_profit)} − "
+            f"{fmt_yuan(r.opportunity_cost)} = {fmt_yuan(r.economic_profit)}")
+    if r.owner_monthly_hours:
+        opportunity.append(
+            f"開店時薪 ＝ 老闆每月實拿 {fmt_yuan(r.owner_take)} ÷ {_num(r.owner_monthly_hours)} 小時"
+            f" = {fmt_yuan(r.owner_hourly)}")
+        if p.owner_alt_wage:
+            opportunity.append(
+                f"上班時薪 ＝ {fmt_yuan(p.owner_alt_wage)} ÷ {FT_MONTHLY_HOURS} 小時"
+                f" = {fmt_yuan(r.alt_hourly)}")
+    sections.append(("機會成本", opportunity))
 
     h = r.total_hours
     hours = f"{_num(h)} 小時"
     lo_margin, avg_margin = bench["pre_dep_margin"][1], bench["pre_dep_margin"][0]
+    pt_hours = sum(h for _, h in p.pt_staff) * WEEKS_PER_MONTH
+    owner_part = (f"老闆（領月薪）{FT_MONTHLY_HOURS} 小時" if r.owner_paid
+                  else f"老闆每週 {_num(p.owner_weekly_hours)} 小時 × {WEEKS_PER_MONTH:.2f} 週")
     splh = [
-        f"總工時：正職 {len(p.ft_salaries)} 人 × {FT_MONTHLY_HOURS} 小時 + 兼職 {_num(p.pt_hours)} 小時"
-        f" + 老闆 {_num(p.owner_hours)} 小時 = {hours}",
+        f"總工時：正職 {len(p.ft_salaries)} 人 × {FT_MONTHLY_HOURS} 小時 + 兼職 {len(p.pt_staff)} 人"
+        f"每週合計 {_num(sum(h for _, h in p.pt_staff))} 小時 × {WEEKS_PER_MONTH:.2f} 週"
+        f"（{_num(pt_hours)} 小時）+ {owner_part} = {hours}",
     ]
     if not h:
         splh.append("總工時為 0，無法計算 SPLH。")
@@ -682,8 +758,8 @@ EXAMPLE_STORE = {
     "delivery_share": 0.045, "delivery_commission": 0.33,
     "tax_type": "小規模營業人（1%）",
     "ft_salaries": [45_000, 40_000],
-    "pt_wage": 200, "pt_hours": 25 * 52 / 12,  # 每週 25 小時（A 17、B 8）
-    "owner_hours": 0,
+    "pt_staff": [(200, 17), (200, 8)],  # 兼職 A、B：時薪 200 元，每週 17、8 小時
+    "owner_role": "不領薪水", "owner_weekly_hours": 0,
     "rent": 33_000, "utilities": 12_217, "other_fixed": 4_500,
     "capital": 900_000, "contract_years": 3, "owner_alt_wage": 48_000,
 }

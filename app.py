@@ -10,8 +10,9 @@ import pandas as pd
 import streamlit as st
 
 from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED, DISCLAIMER,
-                    FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME,
-                    MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, RAMP_DEFAULT,
+                    FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME, MAX_WEEKLY_HOURS,
+                    MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, OWNER_PAY_NOTE,
+                    OWNER_ROLES, RAMP_DEFAULT,
                     RAMP_MAX_MONTHS, SPLH_ZONES, TAX_RATES, VERDICTS, Plan, calculation_details,
                     evaluate, fmt_money, fmt_yuan, pct_text)
 
@@ -20,6 +21,7 @@ st.set_page_config(page_title="餐飲個店創業前財務風險評估", layout=
 PCT_KEYS = {"food_rate", "packaging_rate", "delivery_share", "delivery_commission",
             "capital_rate"}
 MAX_FT = 10
+MAX_PT = 10
 
 # 側欄數字欄位的顯示格式（只影響顯示，不影響計算）；未指定的百分比與倍數欄位維持兩位小數
 FMT_INT = "%.0f"  # 金額、人數：不顯示小數
@@ -35,8 +37,8 @@ INPUT_MAX = {
     "customers": 5_000.0,  # 每日來客數
     "ft_salary": 500_000.0,  # 正職月薪（元）
     "pt_wage": 5_000.0,  # 兼職時薪（元）
-    "pt_hours": 5_000.0,  # 兼職每月總工時（小時）
-    "owner_hours": 744.0,  # 老闆每月在店工時（31 天 × 24 小時）
+    "pt_weekly_hours": 168.0,  # 兼職每週工時（7 天 × 24 小時）
+    "owner_weekly_hours": 168.0,  # 老闆每週在店工時（7 天 × 24 小時）
     "rent": 5_000_000.0,  # 月租金（元）
     "utilities": 1_000_000.0,  # 每月水電瓦斯（元）
     "other_fixed": 5_000_000.0,  # 其他固定費用（元／月）
@@ -57,6 +59,12 @@ def ui_values(overrides: dict | None = None) -> dict:
     state["ft_count"] = len(ft)
     for i in range(MAX_FT):
         state[f"ft_{i}"] = float(ft[i]) if i < len(ft) else 0.0
+    pt = values.pop("pt_staff")
+    state["pt_count"] = len(pt)
+    for i in range(MAX_PT):
+        wage, hours = pt[i] if i < len(pt) else (0.0, 0.0)
+        state[f"pt_wage_{i}"] = float(wage)
+        state[f"pt_hours_{i}"] = float(hours)
     ramp = values.pop("ramp")
     state["ramp_months"] = len(ramp)
     for i, share in enumerate(ramp):
@@ -145,23 +153,44 @@ with st.sidebar:
                         help="外送平台向店家收取的抽成，依平台合約填寫（作者門市為 33%）。")
         st.selectbox("營業稅類型", list(TAX_RATES), key="tax_type")
 
-    st.caption("這裡只填員工；老闆自己的收入看營業淨利。")
     with st.expander("C 人力", expanded=True):
         st.caption(f"{ref_name}產業人事成本率平均約 {ref['labor'][0]:.1%}（含法定負擔，"
                    "占營業額）。")
-        ft_count = int(st.number_input("正職人數", 0, MAX_FT, step=1, key="ft_count"))
+        st.selectbox("老闆在店內的身分", OWNER_ROLES, key="owner_role",
+                     help="老闆本人在店裡有沒有領月薪。領月薪時，月薪照常算進人事成本；"
+                          "計算經濟淨利時，會把月薪加回老闆的收入，再與去上班的月薪比較。"
+                          "不領薪水時，老闆的收入就是營業淨利。")
+        if st.session_state.owner_role == OWNER_ROLES[1]:
+            st.number_input("老闆月薪（元）", 0.0, INPUT_MAX["ft_salary"], step=1000.0,
+                            format=FMT_INT, key="owner_salary",
+                            help="老闆每月從店裡領的薪水，比照正職計入人事成本（含法定負擔），"
+                                 f"工時以 {FT_MONTHLY_HOURS} 小時計。依法負責人不是勞工，"
+                                 "不適用基本工資，因此老闆月薪不做基本工資檢查。")
+        else:
+            st.number_input("老闆每週在店工時（小時）", 0.0, INPUT_MAX["owner_weekly_hours"],
+                            step=1.0, format=FMT_1, key="owner_weekly_hours",
+                            help="算進總工時（影響 SPLH），不算進人事成本。"
+                                 "每月工時 ＝ 每週工時 × 52 ÷ 12（約 4.33 週）。")
+        ft_count = int(st.number_input("正職人數（不含老闆）", 0, MAX_FT, step=1, key="ft_count"))
         for i in range(ft_count):
             st.number_input(f"正職 {i + 1} 月薪（元）", 0.0, INPUT_MAX["ft_salary"],
                             step=1000.0, format=FMT_INT, key=f"ft_{i}",
                             help=f"不可低於 2026 年基本工資 {MIN_MONTHLY_WAGE_2026:,} 元。")
-        st.number_input("兼職時薪（元）", 0.0, INPUT_MAX["pt_wage"], step=5.0, format=FMT_INT, key="pt_wage",
-                        help=f"不可低於 2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元。")
-        st.number_input("兼職每月總工時（小時）", 0.0, INPUT_MAX["pt_hours"], step=10.0,
-                        format=FMT_1, key="pt_hours",
-                        help="所有兼職人員一個月的工時加總。"
-                             "例如每週 25 小時：25 × 52 ÷ 12 ≈ 108 小時。")
-        st.number_input("老闆每月在店工時（小時）", 0.0, INPUT_MAX["owner_hours"], step=10.0,
-                        format=FMT_1, key="owner_hours", help="算進總工時（影響 SPLH），不算進人事成本")
+        pt_count = int(st.number_input("兼職人數", 0, MAX_PT, step=1, key="pt_count"))
+        help_pt_hours = ("這位兼職每週的工時；每月工時 ＝ 每週工時 × 52 ÷ 12（約 4.33 週）。"
+                         "勞基法沒有兼職每週 20 小時的上限；兼職與正職同樣適用每週正常工時 "
+                         f"{MAX_WEEKLY_HOURS} 小時（外籍學生打工另有每週 20 小時限制）。")
+        for i in range(pt_count):
+            c1, c2 = st.columns(2)
+            c1.number_input(f"兼職 {i + 1} 時薪（元）", 0.0, INPUT_MAX["pt_wage"], step=5.0,
+                            format=FMT_INT, key=f"pt_wage_{i}",
+                            help=f"不可低於 2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元。")
+            c2.number_input(f"兼職 {i + 1} 每週工時", 0.0, INPUT_MAX["pt_weekly_hours"], step=1.0,
+                            format=FMT_1, key=f"pt_hours_{i}", help=help_pt_hours)
+            if st.session_state[f"pt_hours_{i}"] > MAX_WEEKLY_HOURS:
+                st.warning(f"兼職 {i + 1} 每週 {st.session_state[f'pt_hours_{i}']:.1f} 小時，"
+                           f"超過勞基法每週正常工時 {MAX_WEEKLY_HOURS} 小時，超過部分屬加班。"
+                           "此提醒不改變結論。")
 
     with st.expander("D 固定費用", expanded=True):
         st.number_input("月租金（元）", 0.0, INPUT_MAX["rent"], step=1000.0, format=FMT_INT, key="rent",
@@ -179,9 +208,9 @@ with st.sidebar:
                         help="用來判斷能否在約滿前回本；沒有租約填 0，第 2 項檢查會略過。")
         st.number_input("老闆不開店、去上班的月薪（元）", 0.0, INPUT_MAX["owner_alt_wage"],
                         step=1000.0, format=FMT_INT, key="owner_alt_wage",
-                        help="如果不開店、改去上班，每月大約能領多少薪水。系統會從營業淨利中扣除"
-                             "這筆薪水和啟動資金的利息，算出『經濟淨利』：大於 0，代表開店比去上班"
-                             "划算。人事欄位只填員工的薪水；老闆自己的收入，就是營業淨利。")
+                        help="如果不開店、改去上班，每月大約能領多少薪水。系統會從老闆開店每月實拿的錢"
+                             "（營業淨利，老闆領月薪時再加上月薪）中扣除這筆薪水和啟動資金的利息，"
+                             "算出『經濟淨利』：大於 0，代表開店比去上班划算。")
 
     with st.expander("F 養店期", expanded=True):
         ramp_months = int(st.number_input("養店期長度（月）", 0, RAMP_MAX_MONTHS, step=1,
@@ -224,7 +253,9 @@ plan = Plan(
     delivery_commission=ss.delivery_commission / 100,
     tax_type=ss.tax_type,
     ft_salaries=[ss[f"ft_{i}"] for i in range(ft_count)],
-    pt_wage=ss.pt_wage, pt_hours=ss.pt_hours, owner_hours=ss.owner_hours,
+    pt_staff=[(ss[f"pt_wage_{i}"], ss[f"pt_hours_{i}"]) for i in range(pt_count)],
+    owner_role=ss.owner_role, owner_salary=ss.owner_salary,
+    owner_weekly_hours=ss.owner_weekly_hours,
     rent=ss.rent, utilities=ss.utilities, other_fixed=ss.other_fixed,
     capital=ss.capital, contract_years=ss.contract_years, owner_alt_wage=ss.owner_alt_wage,
     ramp=[ss[f"ramp_{i}"] / 100 for i in range(ramp_months)],
@@ -248,7 +279,7 @@ if ss.case == CUSTOM_CASE:
     todo = [
         ("A 營收：平日、假日的客單價、來客數、每月天數", r.revenue > 0),
         ("B 變動成本：食材成本率", plan.food_rate > 0),
-        ("C 人力：至少一位員工（正職月薪，或兼職時薪與工時）", r.labor_cost > 0),
+        ("C 人力：至少一位支薪人員（正職月薪、兼職時薪與工時，或老闆月薪）", r.labor_cost > 0),
         ("D 固定費用：月租金", plan.rent > 0),
         ("E 投資：啟動資金與租約年限", plan.capital > 0 and plan.contract_years > 0),
     ]
@@ -346,6 +377,7 @@ with left:
         ("− 租金", -plan.rent),
         ("− 水電與其他", -(plan.utilities + plan.other_fixed)),
         ("＝ 營業淨利（折舊前）", r.cash_profit),
+        *([("＋ 老闆月薪（加回）", r.owner_salary_addback)] if r.owner_paid else []),
         ("− 機會成本", -r.opportunity_cost),
         ("＝ 經濟淨利", r.economic_profit),
     ], columns=["項目", "每月（元）"])
@@ -357,6 +389,21 @@ with left:
                "邊際貢獻：營業額扣掉變動成本後，拿來支付人事、租金等固定費用的錢；"
                f"邊際貢獻率 {r.cm_rate:.2%}，代表每 100 元營業額留下 {r.cm_rate * 100:.1f} 元。"
                "經濟淨利大於 0，代表開店比去上班划算。採現金基礎，不攤提啟動資金。")
+    if r.owner_paid:
+        st.caption(OWNER_PAY_NOTE)
+    # 開店時薪與上班時薪：老闆在店工時為 0 時不顯示
+    if r.owner_monthly_hours and math.isfinite(r.owner_hourly):
+        text = (f"老闆開店每小時賺 **{fmt_yuan(r.owner_hourly)}**"
+                f"（每月實拿 {fmt_yuan(r.owner_take)} ÷ {r.owner_monthly_hours:,.1f} 小時）")
+        if math.isfinite(r.alt_hourly) and r.alt_hourly > 0:
+            diff = round(r.owner_hourly) - round(r.alt_hourly)  # 用顯示的整數相減，避免差 1 元
+            text += (f"，去上班每小時 {fmt_yuan(r.alt_hourly)}（月薪 ÷ {FT_MONTHLY_HOURS} 小時），"
+                     + (f"開店多 {fmt_yuan(diff)}。" if diff > 0
+                        else f"開店少 {fmt_yuan(-diff)}。" if diff < 0 else "兩者相同。"))
+        else:
+            text += "。"
+        st.markdown(text)
+        st.caption("只比較時間，未計資金利息；完整比較看經濟淨利。此項不影響結論。")
 
 # 成本結構明細（長條圖的數字）
 with right:
