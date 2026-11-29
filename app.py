@@ -164,10 +164,18 @@ with st.sidebar:
     with st.expander("C 人力", expanded=True):
         st.caption(f"{ref_name}產業人事成本率平均約 {ref['labor'][0]:.1%}（含法定負擔，"
                    "占營業額）。")
-        st.selectbox("老闆在店內的身分", OWNER_ROLES, key="owner_role",
-                     help="老闆本人在店裡有沒有領月薪。領月薪時，月薪照常算進人事成本；"
-                          "計算經濟淨利時，會把月薪加回老闆的收入，再與去上班的月薪比較。"
-                          "不領薪水時，老闆的收入就是營業淨利。")
+        # 選項的值沿用 engine.OWNER_ROLES，畫面只換成說明後果的文字
+        owner_role_labels = {OWNER_ROLES[0]: "沒有：老闆的收入就是營業淨利",
+                             OWNER_ROLES[1]: "有：月薪算進人事成本"}
+        st.selectbox("老闆有沒有從店裡領月薪？", OWNER_ROLES, key="owner_role",
+                     format_func=owner_role_labels.get,
+                     help="選「有」時，月薪照常算進人事成本；計算經濟淨利時，會把月薪加回老闆的收入，"
+                          "再與去上班的月薪比較。選「沒有」時，老闆的收入就是營業淨利。")
+        if st.session_state.owner_role == OWNER_ROLES[1]:
+            st.caption(f"老闆月薪算進人事成本（含 {st.session_state.ft_multiplier:.2f} 倍法定負擔）；比較開店划不划算時，"
+                       "月薪加回老闆收入，不乘倍數。")
+        else:
+            st.caption("老闆不領薪水，請填每週在店工時；系統會換算成開店時薪，和去上班的時薪比較。")
         if st.session_state.owner_role == OWNER_ROLES[1]:
             st.number_input("老闆月薪（元）", 0.0, INPUT_MAX["ft_salary"], step=1000.0,
                             format=FMT_INT, key="owner_salary",
@@ -199,6 +207,17 @@ with st.sidebar:
                 st.warning(f"兼職 {i + 1} 每週 {st.session_state[f'pt_hours_{i}']:.1f} 小時，"
                            f"超過勞基法每週正常工時 {MAX_WEEKLY_HOURS} 小時，超過部分屬加班。"
                            "此提醒不改變結論。")
+        # 人力總覽：店內共幾人、每月總工時（與計算用同一套換算）
+        owner_paid = st.session_state.owner_role == OWNER_ROLES[1]
+        owner_hours_now = st.session_state.owner_weekly_hours
+        has_owner = owner_paid or owner_hours_now > 0
+        parts = ([f"老闆 1（{'領月薪' if owner_paid else '不領薪水'}）"] if has_owner else []) + [
+            f"正職 {ft_count}", f"兼職 {pt_count}"]
+        monthly_hours = ((ft_count + owner_paid) * FT_MONTHLY_HOURS
+                         + sum(st.session_state[f"pt_hours_{i}"] for i in range(pt_count)) * 52 / 12
+                         + (0 if owner_paid else owner_hours_now * 52 / 12))
+        st.caption(f"店內共 {ft_count + pt_count + has_owner} 人：{'、'.join(parts)}；"
+                   f"每月總工時 {monthly_hours:,.0f} 小時。")
 
     with st.expander("D 固定費用", expanded=True):
         st.number_input("月租金（元）", 0.0, INPUT_MAX["rent"], step=1000.0, format=FMT_INT, key="rent",
