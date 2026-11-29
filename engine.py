@@ -757,9 +757,9 @@ EXAMPLE_STORE = {
     "food_rate": 0.3575, "packaging_rate": 0.015,
     "delivery_share": 0.045, "delivery_commission": 0.33,
     "tax_type": "小規模營業人（1%）",
-    "ft_salaries": [45_000, 40_000],
+    "owner_role": "領月薪", "owner_salary": 45_000,  # 老闆本人在店內領月薪
+    "ft_salaries": [42_000],  # 正職（不含老闆）
     "pt_staff": [(200, 17), (200, 8)],  # 兼職 A、B：時薪 200 元，每週 17、8 小時
-    "owner_role": "不領薪水", "owner_weekly_hours": 0,
     "rent": 33_000, "utilities": 12_217, "other_fixed": 4_500,
     "capital": 900_000, "contract_years": 3, "owner_alt_wage": 48_000,
 }

@@ -20,6 +20,12 @@ def example() -> Plan:
     return Plan(**EXAMPLE_STORE)
 
 
+@pytest.fixture
+def unpaid_owner(example) -> Plan:
+    """作者門市改為老闆不領薪水、正職 45,000 與 40,000 兩人（營業淨利 69,132、經濟淨利 19,857）。"""
+    return replace(example, owner_role=OWNER_ROLES[0], owner_salary=0, ft_salaries=[45_000, 40_000])
+
+
 # ---------------------------------------------------------------------------
 # 作者門市驗收數字（改程式後這些數字不應改變）
 # ---------------------------------------------------------------------------
@@ -27,19 +33,22 @@ def example() -> Plan:
 def test_example_acceptance_numbers(example):
     r = evaluate(example)
     assert round(r.cm_rate, 4) == 0.6027
-    assert fmt_money(r.cash_profit) == "69,132"
-    assert round(r.cash_margin, 3) == 0.169
-    assert fmt_money(r.breakeven_revenue) == "294,893"
-    assert round(r.margin_of_safety, 3) == 0.280
-    assert r.payback_months == 19.4
-    assert r.stable_payback_months == 13.0
+    assert fmt_money(r.labor_cost) == "130,400"
+    assert fmt_money(r.cash_profit) == "66,732"
+    assert round(r.cash_margin, 3) == 0.163
+    assert fmt_money(r.breakeven_revenue) == "298,875"
+    assert round(r.margin_of_safety, 3) == 0.270
+    assert r.payback_months == 20.1
+    assert r.stable_payback_months == 13.5
     assert fmt_money(r.splh) == "890"
-    assert fmt_money(r.splh_breakeven) == "641"
-    assert fmt_money(r.splh_healthy) == "787"
-    assert fmt_money(r.splh_strained) == "1,236"
+    assert fmt_money(r.splh_breakeven) == "649"
+    assert fmt_money(r.splh_healthy) == "797"
+    assert fmt_money(r.splh_strained) == "1,259"
     assert r.splh_zone == "健康"
     assert fmt_money(r.opportunity_cost) == "49,275"  # 老闆去上班月薪 48,000 + 資金利息 1,275
-    assert fmt_money(r.economic_profit) == "19,857"
+    assert fmt_money(r.owner_take) == "111,732"  # 營業淨利 66,732 + 老闆月薪 45,000
+    assert fmt_money(r.economic_profit) == "62,457"
+    assert fmt_money(r.owner_hourly) == "635" and fmt_money(r.alt_hourly) == "273"
     assert r.verdict == "可行"
     assert r.verdict_sentence == "可行：三項檢查全部通過"
     assert r.missing_inputs == []
@@ -52,10 +61,10 @@ def test_example_is_registered_as_case():
 
 def test_example_highlights(example):
     s1, s2, s3 = evaluate(example).highlights
-    assert s1.startswith("穩定期營業淨利（折舊前）每月 69,132 元")
-    assert "19.4 個月回本" in s1 and "比 36 個月租約提早 16.6 個月" in s1
-    assert "890 元" in s2 and "「健康」區間（787–1,236 元）" in s2
-    assert "人事成本率高出產業平均最多" in s3 and "食材成本率（含包材）完全抵銷" in s3
+    assert s1.startswith("穩定期營業淨利（折舊前）每月 66,732 元")
+    assert "20.1 個月回本" in s1 and "比 36 個月租約提早 15.9 個月" in s1
+    assert "890 元" in s2 and "「健康」區間（797–1,259 元）" in s2
+    assert "人事成本率高出產業平均最多" in s3 and "食材成本率（含包材）部分抵銷" in s3
 
 
 # ---------------------------------------------------------------------------
@@ -76,7 +85,7 @@ def test_verdicts(example, changes, verdict):
 
 def test_payback_equal_to_contract_passes(example):
     """第 2 項標準為「不超過租約」：回本月數等於租約月數仍算通過。"""
-    r = evaluate(replace(example, contract_years=19.4 / 12))
+    r = evaluate(replace(example, contract_years=20.1 / 12))
     assert r.criteria[1].status == "通過"
 
 
@@ -97,7 +106,7 @@ def test_verdict_names_come_from_constant():
 
 def test_highlight_payback_exceeds_contract(example):
     s1 = evaluate(replace(example, contract_years=1)).highlights[0]
-    assert "超過 12 個月租約 7.4 個月" in s1
+    assert "超過 12 個月租約 8.1 個月" in s1
 
 
 def test_highlight_partial_offset_and_low_profit_zone(example):
@@ -116,8 +125,8 @@ def test_highlight_all_costs_below_average(example):
     assert r.highlights[2].startswith("三項成本率都不高於產業平均")
 
 
-def test_highlight_strained_zone(example):
-    r = evaluate(replace(example, ft_salaries=[40_000], pt_staff=[(200, 40 * 12 / 52)]))
+def test_highlight_strained_zone(unpaid_owner):
+    r = evaluate(replace(unpaid_owner, ft_salaries=[40_000], pt_staff=[(200, 40 * 12 / 52)]))
     assert r.splh_zone == "人力吃緊"
     assert "「人力吃緊」區間" in r.highlights[1]
 
@@ -128,7 +137,7 @@ def test_highlight_strained_zone(example):
 
 def test_no_ramp_equals_stable_payback(example):
     r = evaluate(replace(example, ramp=[]))
-    assert r.payback_months == r.stable_payback_months == 13.0
+    assert r.payback_months == r.stable_payback_months == 13.5
 
 
 def test_default_ramp_extends_last_month():
@@ -167,8 +176,8 @@ def test_no_capital(example):
     assert "0.0 個月" not in " ".join(r.highlights)
 
 
-def test_zero_hours(example):
-    r = evaluate(replace(example, ft_salaries=[], pt_staff=[], owner_weekly_hours=0))
+def test_zero_hours(unpaid_owner):
+    r = evaluate(replace(unpaid_owner, ft_salaries=[], pt_staff=[], owner_weekly_hours=0))
     assert r.splh_zone == "—"
     assert r.highlights[1] == "總工時為 0，無法計算 SPLH。"
 
@@ -209,21 +218,24 @@ def test_calculation_details(example):
     assert "平日：146 元 × 104 人 × 14 天 = 212,576 元" in d["營業額"]
     assert "假日：190 元 × 122 人 × 8.5 天 = 197,030 元" in d["營業額"]
     assert "食材：409,606 元 × 35.75% = 146,434 元" in d["變動成本"]
-    assert "正職 1：45,000 元 × 1.20 = 54,000 元" in d["人事"]
+    assert "老闆：45,000 元 × 1.20 = 54,000 元" in d["人事"]
+    assert "正職 1：42,000 元 × 1.20 = 50,400 元" in d["人事"]
     assert "兼職 1：時薪 200 元 × 每週 17 小時 × 4.33 週 × 1.20 = 17,680 元" in d["人事"]
     assert "兼職 2：時薪 200 元 × 每週 8 小時 × 4.33 週 × 1.20 = 8,320 元" in d["人事"]
-    assert "合計：177,717 元" in d["固定成本"]
-    assert any(line.endswith("= 69,132 元") for line in d["固定成本"])
+    assert "合計：180,117 元" in d["固定成本"]
+    assert any(line.endswith("= 66,732 元") for line in d["固定成本"])
     assert "老闆去上班的月薪：48,000 元" in d["機會成本"]
     assert "資金利息：啟動資金 900,000 元 × 年利率 1.7% ÷ 12 = 1,275 元" in d["機會成本"]
-    assert "合計：49,275 元；經濟淨利 ＝ 69,132 元 − 49,275 元 = 19,857 元" in d["機會成本"]
+    assert "老闆領的薪水（加回）：45,000 元（只加回月薪，不含法定負擔）" in d["機會成本"]
+    assert ("合計：49,275 元；經濟淨利 ＝ 營業淨利 66,732 元 ＋ 老闆月薪 45,000 元 − 機會成本 "
+            "49,275 元 = 62,457 元") in d["機會成本"]
     splh = " ".join(d["SPLH 四個門檻"])
-    for value in ("= 890 元", "= 641 元", "= 787 元", "= 840 元", "= 1,236 元"):
+    for value in ("= 890 元", "= 649 元", "= 797 元", "= 851 元", "= 1,259 元"):
         assert value in splh
 
 
-def test_calculation_details_zero_hours(example):
-    p = replace(example, ft_salaries=[], pt_staff=[])
+def test_calculation_details_zero_hours(unpaid_owner):
+    p = replace(unpaid_owner, ft_salaries=[], pt_staff=[])
     d = dict(calculation_details(p, evaluate(p)))
     assert "沒有員工" in d["人事"]
     assert "總工時為 0，無法計算 SPLH。" in d["SPLH 四個門檻"]
@@ -233,9 +245,9 @@ def test_calculation_details_zero_hours(example):
 # 兼職逐人輸入
 # ---------------------------------------------------------------------------
 
-def test_part_timers_weekly_hours_match_old_monthly_total(example):
+def test_part_timers_weekly_hours_match_old_monthly_total(unpaid_owner):
     """作者門市兼職 17 + 8 小時／週，等於原本每月 25 × 52 ÷ 12 小時。"""
-    r = evaluate(example)
+    r = evaluate(unpaid_owner)
     assert math.isclose(r.total_hours, 2 * 176 + 25 * 52 / 12)
     assert fmt_money(r.labor_cost) == "128,000"
 
@@ -250,11 +262,11 @@ def test_part_timer_low_wage_flagged_per_person(example):
 # 老闆身分：領月薪時，經濟淨利加回月薪（不含法定負擔）
 # ---------------------------------------------------------------------------
 
-def test_owner_paid_adds_salary_back(example):
+def test_owner_paid_adds_salary_back(unpaid_owner):
     """把正職 1（45,000）改成老闆領月薪：人事、營業淨利不變，經濟淨利加回 45,000。"""
-    p = replace(example, ft_salaries=[40_000], owner_role=OWNER_ROLES[1], owner_salary=45_000)
+    p = replace(unpaid_owner, ft_salaries=[40_000], owner_role=OWNER_ROLES[1], owner_salary=45_000)
     r = evaluate(p)
-    base = evaluate(example)
+    base = evaluate(unpaid_owner)
     assert fmt_money(r.labor_cost) == fmt_money(base.labor_cost)
     assert fmt_money(r.cash_profit) == "69,132"
     assert math.isclose(r.total_hours, base.total_hours)  # 老闆以 176 小時計，不重複
@@ -269,19 +281,19 @@ def test_owner_salary_below_minimum_wage_not_flagged(example):
     assert all(c.passed for c in evaluate(p).legal_checks)
 
 
-def test_owner_unpaid_salary_ignored_and_hours_counted(example):
-    p = replace(example, owner_salary=99_999, owner_weekly_hours=40)
+def test_owner_unpaid_salary_ignored_and_hours_counted(unpaid_owner):
+    p = replace(unpaid_owner, owner_salary=99_999, owner_weekly_hours=40)
     r = evaluate(p)
     assert fmt_money(r.economic_profit) == "19,857"
     assert math.isclose(r.owner_monthly_hours, 40 * 52 / 12)
-    assert math.isclose(r.total_hours, evaluate(example).total_hours + 40 * 52 / 12)
+    assert math.isclose(r.total_hours, evaluate(unpaid_owner).total_hours + 40 * 52 / 12)
 
 
-def test_owner_hourly_comparison(example):
-    r = evaluate(replace(example, owner_weekly_hours=40))
+def test_owner_hourly_comparison(unpaid_owner):
+    r = evaluate(replace(unpaid_owner, owner_weekly_hours=40))
     assert fmt_money(r.owner_hourly) == fmt_money(r.cash_profit / (40 * 52 / 12))
     assert fmt_money(r.alt_hourly) == fmt_money(48_000 / 176)
-    assert math.isnan(evaluate(example).owner_hourly)  # 工時 0：不計算
+    assert math.isnan(evaluate(unpaid_owner).owner_hourly)  # 工時 0：不計算
 
 
 def test_owner_paid_calculation_details(example):
