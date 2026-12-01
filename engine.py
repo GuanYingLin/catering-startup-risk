@@ -132,6 +132,10 @@ ASSUMPTIONS: list[tuple[str, str, str, str]] = [
      "設計預設值，非官方標準；只用於風險說明，不影響結論"),
     ("設計假設", "營業額下滑情境", "、".join(f"−{d:.0%}" for d in SENSITIVITY_DROPS),
      "設計預設值；只用於風險說明，不影響結論"),
+    ("設計假設", "老闆不領薪水時的工時估價",
+     f"基本時薪 {MIN_HOURLY_WAGE_2026} 元 × 正職法定負擔倍數",
+     "老闆不領薪水時，營業淨利（折舊前）包含老闆無償的勞動；以「改請員工做這些工時」估算，"
+     "提醒營業淨利率與產業比較會偏高。只用於提醒，不影響結論"),
     ("設計假設", "「業界水準」與「健康下限」門檻", f"{INDUSTRY_MARGIN_NAME}歷年最低值",
      "取產業數據的歷年最低值作為最低可接受水準，而非平均值"),
     ("設計假設", "「人力吃緊上限」門檻", "人事成本率歷年最低值",
@@ -263,7 +267,9 @@ class Result:
     highlights: list[str]  # 重點摘要的三句白話重點，依計算結果產生
     payback_text: str  # 含養店期回本月數的顯示文字
     stable_payback_text: str  # 不含養店期回本月數的顯示文字
-    missing_inputs: list[str]  # 主要成本欄位為 0（可能尚未填寫）的項目名稱
+    missing_inputs: list[str]  # 主要欄位為 0（可能尚未填寫）的項目名稱
+    owner_unpaid_caution: str  # 老闆不領薪水且有在店工時時的提醒（不影響結論）；無則為空字串
+    splh_caution: str  # SPLH 門檻僅供參考的提醒（不影響結論）；無則為空字串
 
 
 def _safe_div(a: float, b: float) -> float:
@@ -601,6 +607,26 @@ def evaluate(p: Plan) -> Result:
         risks.append(f"經濟淨利為負：每月 {fmt_money(economic_profit)} 元，"
                      "老闆開店每月實拿的錢，扣除去上班的月薪與資金利息後為負，不如去上班。")
 
+    # ---------------- 老闆不領薪水的提醒（只提醒，不影響結論） ----------------
+    # 營業淨利包含老闆無償的勞動，和產業（多數有支薪的管理人力）比較會偏高；
+    # SPLH 的「人力吃緊上限」以人事成本推算，老闆工時沒有對應的人事成本，門檻會偏低
+    owner_unpaid_caution = splh_caution = ""
+    if not owner_paid and owner_monthly_hours == 0 and revenue > 0:
+        owner_unpaid_caution = (
+            "老闆不領薪水：若老闆有在店裡工作，營業淨利（折舊前）包含老闆無償的勞動，"
+            "營業淨利率和產業比較會偏高。請在「C 人力」填寫老闆每週在店工時，系統會估算影響。"
+            "此提醒不影響結論。")
+    elif not owner_paid and owner_monthly_hours > 0 and revenue > 0:
+        imputed_wage = owner_monthly_hours * MIN_HOURLY_WAGE_2026 * p.ft_multiplier
+        adjusted_margin = (cash_profit - imputed_wage) / revenue
+        owner_unpaid_caution = (
+            f"老闆不領薪水：營業淨利（折舊前）包含老闆每月約 {owner_monthly_hours:,.0f} 小時的無償勞動，"
+            "營業淨利率和產業比較會偏高，第 ③ 項請保守看待。若改以基本時薪"
+            f" {MIN_HOURLY_WAGE_2026} 元請人做這些工時（含法定負擔），每月約 {fmt_yuan(imputed_wage)}，"
+            f"營業淨利率會降為 {pct_text(adjusted_margin)}。此提醒不影響結論。")
+        splh_caution = ("老闆不領薪水：老闆工時算進總工時，但沒有對應的人事成本，"
+                        "「人力吃緊上限」會偏低，僅供參考。")
+
     return Result(
         revenue=revenue, variable_rate=variable_rate, cm_rate=cm_rate,
         contribution=contribution, labor_cost=labor_cost, fixed_cost=fixed_cost,
@@ -623,7 +649,10 @@ def evaluate(p: Plan) -> Result:
         payback_text=payback_text, stable_payback_text=stable_payback_text,
         missing_inputs=[name for name, value in (("食材成本率", p.food_rate),
                                                  ("人事（員工薪資）", labor_cost),
-                                                 ("月租金", p.rent)) if value == 0],
+                                                 ("月租金", p.rent),
+                                                 ("啟動資金", p.capital),
+                                                 ("租約年限", p.contract_years)) if value == 0],
+        owner_unpaid_caution=owner_unpaid_caution, splh_caution=splh_caution,
     )
 
 

@@ -52,6 +52,7 @@ def test_example_acceptance_numbers(example):
     assert r.verdict == "可行"
     assert r.verdict_sentence == "可行：三項檢查全部通過"
     assert r.missing_inputs == []
+    assert r.owner_unpaid_caution == "" and r.splh_caution == ""  # 老闆領月薪：不提醒
     assert all(c.passed for c in r.legal_checks)
 
 
@@ -94,6 +95,7 @@ def test_contract_missing_skips_second_check(example):
     assert r.criteria[1].status == "略過"
     assert r.verdict == "可行"
     assert "租約未填" in r.highlights[0]
+    assert r.missing_inputs == ["租約年限"]  # 結論仍為可行，但提醒可能尚未填寫
 
 
 def test_verdict_names_come_from_constant():
@@ -157,7 +159,8 @@ def test_all_zero_does_not_crash():
 
 def test_missing_inputs_flagged():
     p = replace(Plan(), weekday_ticket=100, weekday_customers=100, weekday_days=20)
-    assert evaluate(p).missing_inputs == ["食材成本率", "人事（員工薪資）", "月租金"]
+    assert evaluate(p).missing_inputs == ["食材成本率", "人事（員工薪資）", "月租金",
+                                          "啟動資金", "租約年限"]
 
 
 def test_negative_contribution_margin(example):
@@ -174,6 +177,7 @@ def test_no_capital(example):
     assert NO_CAPITAL_TEXT in r.highlights[0]
     assert r.criteria[1].actual == NO_CAPITAL_TEXT
     assert "0.0 個月" not in " ".join(r.highlights)
+    assert r.missing_inputs == ["啟動資金"]
 
 
 def test_zero_hours(unpaid_owner):
@@ -294,6 +298,15 @@ def test_owner_hourly_comparison(unpaid_owner):
     assert fmt_money(r.owner_hourly) == fmt_money(r.cash_profit / (40 * 52 / 12))
     assert fmt_money(r.alt_hourly) == fmt_money(48_000 / 176)
     assert math.isnan(evaluate(unpaid_owner).owner_hourly)  # 工時 0：不計算
+    # 老闆不領薪水且有工時：提醒營業淨利率偏高與 SPLH 門檻僅供參考，結論不變
+    assert "無償勞動" in r.owner_unpaid_caution
+    assert "每月約 40,768 元" in r.owner_unpaid_caution  # 173.3 小時 × 196 元 × 1.20
+    assert "營業淨利率會降為 6.9%" in r.owner_unpaid_caution
+    assert "人力吃緊上限" in r.splh_caution
+    assert r.verdict == evaluate(unpaid_owner).verdict
+    zero_hours = evaluate(unpaid_owner)  # 工時 0：提醒填寫工時，不估算
+    assert "請在「C 人力」填寫老闆每週在店工時" in zero_hours.owner_unpaid_caution
+    assert zero_hours.splh_caution == ""
 
 
 def test_owner_paid_calculation_details(example):

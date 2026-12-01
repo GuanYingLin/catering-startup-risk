@@ -346,6 +346,8 @@ with st.expander("結論規則"):
     st.markdown("第 1 項未通過為「不可行」；第 1 項通過、第 2 項未通過為「不建議」；"
                 "只有第 3 項未通過為「可行，但獲利偏低」；全部通過為「可行」。"
                 "租約未填時第 2 項略過，不影響結論。")
+if r.owner_unpaid_caution:
+    st.warning(r.owner_unpaid_caution)
 
 # 三句白話重點
 st.markdown("\n".join(f"{i}. {h}" for i, h in enumerate(r.highlights, start=1)))
@@ -456,6 +458,8 @@ st.caption("SPLH（Sales Per Labor Hour，每工時營業額）= 營業額 ÷ �
 zone_msg = dict(zip(SPLH_ZONES, (st.error, st.warning, st.success, st.warning))).get(
     r.splh_zone, st.info)
 zone_msg(f"本計畫 SPLH **{fmt_yuan(r.splh)}**，落在「**{r.splh_zone}**」區。")
+if r.splh_caution:
+    st.caption(r.splh_caution)
 s1, s2, s3, s4 = st.columns(4)
 s1.metric("損益平衡 SPLH", fmt_yuan(r.splh_breakeven), help="低於此值：虧損")
 s2.metric("健康下限", fmt_yuan(r.splh_healthy),
