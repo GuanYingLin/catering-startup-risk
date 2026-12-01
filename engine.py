@@ -530,20 +530,22 @@ def evaluate(p: Plan) -> Result:
 
     # ---------------- 法規檢查（不影響結論） ----------------
     legal_checks: list[Check] = []
-    low_ft = [s for s in p.ft_salaries if s < MIN_MONTHLY_WAGE_2026]
+    # detail：未通過時寫成一句完整說明（誰、多少錢、低於多少），直接顯示在頁面上
+    low_ft = [(i, s) for i, s in enumerate(p.ft_salaries, start=1) if s < MIN_MONTHLY_WAGE_2026]
     legal_checks.append(Check(
         "正職月薪不低於基本工資", not low_ft,
-        f"2026 年基本工資 {MIN_MONTHLY_WAGE_2026:,} 元"
-        + (f"；低於者：{'、'.join(f'{s:,.0f}' for s in low_ft)} 元" if low_ft else "")))
+        (f"{'、'.join(f'正職 {i} 月薪 {s:,.0f} 元' for i, s in low_ft)}，"
+         f"低於 2026 年基本工資月薪 {MIN_MONTHLY_WAGE_2026:,} 元") if low_ft
+        else f"2026 年基本工資月薪 {MIN_MONTHLY_WAGE_2026:,} 元"))
     # 老闆不是勞工，不適用基本工資，故老闆月薪不檢查
     low_pt = [(i, w) for i, (w, h) in enumerate(p.pt_staff, start=1)
               if h and w < MIN_HOURLY_WAGE_2026]
     if any(h for _, h in p.pt_staff):
         legal_checks.append(Check(
             "兼職時薪不低於基本時薪", not low_pt,
-            f"2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元"
-            + (f"；低於者：{'、'.join(f'兼職 {i} {w:,.0f} 元' for i, w in low_pt)}"
-               if low_pt else "")))
+            (f"{'、'.join(f'兼職 {i} 時薪 {w:,.0f} 元' for i, w in low_pt)}，"
+             f"低於 2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元") if low_pt
+            else f"2026 年基本時薪 {MIN_HOURLY_WAGE_2026} 元"))
 
     # ---------------- 判斷表：三項通過標準 ----------------
     # 結論規則：第 1 項未通過 → 不可行；第 1 項通過、第 2 項未通過 → 不建議；

@@ -259,7 +259,7 @@ def test_part_timers_weekly_hours_match_old_monthly_total(unpaid_owner):
 def test_part_timer_low_wage_flagged_per_person(example):
     r = evaluate(replace(example, pt_staff=[(200, 17), (180, 8)]))
     check = next(c for c in r.legal_checks if c.name == "兼職時薪不低於基本時薪")
-    assert not check.passed and "兼職 2 180 元" in check.detail
+    assert not check.passed and "兼職 2 時薪 180 元，低於 2026 年基本時薪 196 元" in check.detail
 
 
 # ---------------------------------------------------------------------------

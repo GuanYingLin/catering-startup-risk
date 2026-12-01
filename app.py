@@ -88,7 +88,7 @@ def ui_values(overrides: dict | None = None) -> dict:
 
 
 CUSTOM_CASE = "自行輸入"
-CASE_OPTIONS = [*CASES, CUSTOM_CASE]  # 新增案例請改 engine.CASES，這裡不用動
+CASE_OPTIONS = [CUSTOM_CASE, *CASES]  # 自行輸入排第一（開啟時預設）；新增案例請改 engine.CASES
 
 
 def apply_case():
@@ -99,7 +99,7 @@ def apply_case():
     st.session_state.update(ui_values(None if case == CUSTOM_CASE else CASES[case]))
 
 
-if "case" not in st.session_state:  # 第一次開啟：預設載入第一個案例
+if "case" not in st.session_state:  # 第一次開啟：預設「自行輸入」（空白欄位）
     st.session_state.case = CASE_OPTIONS[0]
     apply_case()
 for _k, _v in ui_values().items():
@@ -328,7 +328,8 @@ if r.revenue <= 0:
 st.header("重點摘要")
 for c in r.legal_checks:
     if not c.passed:
-        st.error(f"**法規未通過：{c.name}**（{c.detail}）。此項不改變結論，但必須修正。")
+        st.error(f"**違反法規：{c.detail}。**\n\n"
+                 "依法必須調高。下方結論是用目前填的薪資算的，調高後人事成本增加，結論可能改變。")
 if r.missing_inputs:
     st.warning(f"以下欄位為 0，可能尚未填寫：{'、'.join(r.missing_inputs)}。"
                "結論可能過於樂觀，請確認；若確實為 0，可忽略此提醒。")
