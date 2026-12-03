@@ -127,8 +127,9 @@ with st.sidebar:
     st.selectbox("業別", list(BENCHMARKS), key="industry")
     ref = BENCHMARKS[st.session_state.industry]  # 欄位說明裡的產業參考值（依所選業別）
     ref_name = st.session_state.industry
+    open_inputs = st.session_state.case != CUSTOM_CASE  # 選了案例就展開 A–F，自行輸入時收合
 
-    with st.expander("A 營收（穩定期）", expanded=True):
+    with st.expander("A 營收（穩定期）", expanded=open_inputs):
         c1, c2 = st.columns(2)
         c1.caption("平日")
         c2.caption("假日")
@@ -149,7 +150,7 @@ with st.sidebar:
         c2.number_input("每月假日天數", 0.0, 31.0, step=0.5, format=FMT_1, key="weekend_days",
                         help=help_weekend_days)
 
-    with st.expander("B 變動成本", expanded=True):
+    with st.expander("B 變動成本", expanded=open_inputs):
         st.caption("變動成本：跟著營業額等比例增減的成本。")
         st.number_input("食材成本率（%）", 0.0, 100.0, step=0.5, key="food_rate",
                         help=f"食材進貨 ÷ 營業額。{ref_name}產業平均約 {ref['food'][0]:.0%}"
@@ -162,7 +163,7 @@ with st.sidebar:
                         help="外送平台向店家收取的抽成，依平台合約填寫（作者門市為 33%）。")
         st.selectbox("營業稅類型", list(TAX_RATES), key="tax_type")
 
-    with st.expander("C 人力", expanded=True):
+    with st.expander("C 人力", expanded=open_inputs):
         st.caption(f"{ref_name}產業人事成本率平均約 {ref['labor'][0]:.1%}（含法定負擔，"
                    "占營業額）。")
         # 選項的值沿用 engine.OWNER_ROLES，畫面只換成說明後果的文字
@@ -220,7 +221,7 @@ with st.sidebar:
         st.caption(f"店內共 {ft_count + pt_count + has_owner} 人：{'、'.join(parts)}；"
                    f"每月總工時 {monthly_hours:,.0f} 小時。")
 
-    with st.expander("D 固定費用", expanded=True):
+    with st.expander("D 固定費用", expanded=open_inputs):
         st.number_input("月租金（元）", 0.0, INPUT_MAX["rent"], step=1000.0, format=FMT_INT, key="rent",
                         help=f"{ref_name}產業租金平均約占營業額 {ref['rent'][0]:.1%}。")
         st.number_input("每月水電瓦斯（元）", 0.0, INPUT_MAX["utilities"], step=500.0,
@@ -229,7 +230,7 @@ with st.sidebar:
                         format=FMT_INT, key="other_fixed",
                         help="不隨營業額變動的每月支出，例如網路、POS 月費、記帳、保險、清潔。")
 
-    with st.expander("E 投資", expanded=True):
+    with st.expander("E 投資", expanded=open_inputs):
         st.number_input("啟動資金（元）", 0.0, INPUT_MAX["capital"], step=10000.0,
                         format=FMT_INT, key="capital", help="開店前一次投入的總額：裝潢、設備、加盟金、押金等。")
         st.number_input("租約或加盟合約年限（年）", 0.0, 20.0, step=0.5, format=FMT_1, key="contract_years",
@@ -240,7 +241,7 @@ with st.sidebar:
                              "（營業淨利，老闆領月薪時再加上月薪）中扣除這筆薪水和啟動資金的利息，"
                              "算出『經濟淨利』：大於 0，代表開店比去上班划算。")
 
-    with st.expander("F 養店期", expanded=True):
+    with st.expander("F 養店期", expanded=open_inputs):
         ramp_months = int(st.number_input("養店期長度（月）", 0, RAMP_MAX_MONTHS, step=1,
                                           key="ramp_months",
                                           help="0 代表沒有養店期，第 1 個月起即為穩定期營業額"))
