@@ -388,17 +388,16 @@ st.caption("資料來源：經濟部經營實況調查 2018–2024")
 # ===========================================================================
 st.divider()
 st.header("計算依據")
+st.caption("每一塊回答一個問題，點開想看的部分。")
 
 with st.expander("計算明細：每個數字怎麼算出來"):
     for title, lines in calculation_details(plan, r):
         st.markdown(f"**{title}**\n" + "\n".join(f"- {line}" for line in lines))
     st.caption("各項金額四捨五入到元；合計以未四捨五入的金額計算，與各項加總可能差 1 元。")
 
-left, right = st.columns(2)
-
 # 月損益表
-with left:
-    st.subheader("月損益表（穩定期）")
+with st.expander("月損益表：每月賺多少、開店划不划算"):
+    st.caption("穩定期每月的營業額扣掉各項成本後的營業淨利，以及和去上班相比的經濟淨利。")
     pnl = pd.DataFrame([
         ("營業額", r.revenue),
         ("− 變動成本", -r.revenue * r.variable_rate),
@@ -436,9 +435,8 @@ with left:
         st.caption("只比較時間，未計資金利息；完整比較看經濟淨利。此項不影響結論。")
 
 # 成本結構明細（長條圖的數字）
-with right:
-    st.subheader("成本結構明細")
-    # 欄名與項目名稱用短版（同長條圖），產業歷年區間移到表下說明，手機上才看得到「差距」
+with st.expander("成本結構：哪一項成本比業界高"):
+    st.caption("食材、人事、租金與營業淨利率，和經濟部產業平均的差距。")
     detail_rows = ([(chart_labels[g.key], g.key, g.ratio) for g in r.cost_gaps]
                    + [("營業淨利率（折舊前）", "pre_dep_margin", r.cash_margin)])
     rows, ranges = [], []
@@ -453,32 +451,30 @@ with right:
                f"產業歷年區間：{'；'.join(ranges)}。")
 
 # SPLH 區間
-st.subheader("人力與 SPLH（每工時營業額）")
-st.caption("SPLH（Sales Per Labor Hour，每工時營業額）= 營業額 ÷ 總工時（員工＋老闆）。"
-           "數字越高，代表每小時人力創造的營業額越多；太低會虧損，太高代表人手可能不夠。")
-zone_msg = dict(zip(SPLH_ZONES, (st.error, st.warning, st.success, st.warning))).get(
-    r.splh_zone, st.info)
-zone_msg(f"本計畫 SPLH **{fmt_yuan(r.splh)}**，落在「**{r.splh_zone}**」區。")
-if r.splh_caution:
-    st.caption(r.splh_caution)
-s1, s2, s3, s4 = st.columns(4)
-s1.metric("損益平衡 SPLH", fmt_yuan(r.splh_breakeven), help="低於此值：虧損")
-s2.metric("健康下限", fmt_yuan(r.splh_healthy),
-          help=f"營業淨利率（折舊前）等於{INDUSTRY_MARGIN_NAME}歷年最低值時的 SPLH；"
-               "低於此值：獲利偏低")
-s3.metric("產業平均水準", fmt_yuan(r.splh_industry),
-          help=f"營業淨利率（折舊前）等於{INDUSTRY_MARGIN_NAME}平均值時的 SPLH")
-s4.metric("人力吃緊上限", fmt_yuan(r.splh_strained),
-          help="平均每工時人事成本 ÷ 產業人事成本率歷年最低值；高於此值：人力吃緊")
-st.caption(f"總工時 {r.total_hours:,.2f} 小時／月（正職每人以 {FT_MONTHLY_HOURS} 小時計，"
-           "含兼職與老闆工時）。健康區間："
-           f"{fmt_money(r.splh_healthy)}–{fmt_money(r.splh_strained)} 元。")
-
-left2, right2 = st.columns(2)
+with st.expander("人力與 SPLH：人力配置合不合理"):
+    st.caption("SPLH（Sales Per Labor Hour，每工時營業額）= 營業額 ÷ 總工時（員工＋老闆）。"
+               "數字越高，代表每小時人力創造的營業額越多；太低會虧損，太高代表人手可能不夠。")
+    zone_msg = dict(zip(SPLH_ZONES, (st.error, st.warning, st.success, st.warning))).get(
+        r.splh_zone, st.info)
+    zone_msg(f"本計畫 SPLH **{fmt_yuan(r.splh)}**，落在「**{r.splh_zone}**」區。")
+    if r.splh_caution:
+        st.caption(r.splh_caution)
+    s1, s2, s3, s4 = st.columns(4)
+    s1.metric("損益平衡 SPLH", fmt_yuan(r.splh_breakeven), help="低於此值：虧損")
+    s2.metric("健康下限", fmt_yuan(r.splh_healthy),
+              help=f"營業淨利率（折舊前）等於{INDUSTRY_MARGIN_NAME}歷年最低值時的 SPLH；"
+                   "低於此值：獲利偏低")
+    s3.metric("產業平均水準", fmt_yuan(r.splh_industry),
+              help=f"營業淨利率（折舊前）等於{INDUSTRY_MARGIN_NAME}平均值時的 SPLH")
+    s4.metric("人力吃緊上限", fmt_yuan(r.splh_strained),
+              help="平均每工時人事成本 ÷ 產業人事成本率歷年最低值；高於此值：人力吃緊")
+    st.caption(f"總工時 {r.total_hours:,.2f} 小時／月（正職每人以 {FT_MONTHLY_HOURS} 小時計，"
+               "含兼職與老闆工時）。健康區間："
+               f"{fmt_money(r.splh_healthy)}–{fmt_money(r.splh_strained)} 元。")
 
 # 養店期逐月表
-with left2:
-    st.subheader("養店期與回本")
+with st.expander("養店期與回本：多久能拿回啟動資金"):
+    st.caption("開店前幾個月營業額還沒穩定，逐月累計淨利，看哪個月拿回啟動資金。")
     b1, b2, b3 = st.columns(3)
     b1.metric("含養店期回本", r.payback_text)
     b2.metric("不含養店期回本", r.stable_payback_text, help="僅供對照")
@@ -493,8 +489,8 @@ with left2:
                "累計營業淨利（折舊前）達到啟動資金的月份即為回本月數，以內插法計算。")
 
 # 營業額下滑情境與風險說明
-with right2:
-    st.subheader("營業額下滑情境")
+with st.expander("營業額下滑：估錯了會怎樣"):
+    st.caption("營業額比預估少 10%、20% 時的淨利，以及損益平衡營業額和安全邊際。")
     v1, v2 = st.columns(2)
     v1.metric("損益平衡營業額", fmt_yuan(r.breakeven_revenue)
               if math.isfinite(r.breakeven_revenue) else "無法損益平衡",
@@ -508,6 +504,7 @@ with right2:
     st.markdown("**風險說明**（只做說明，不影響結論）")
     for risk in r.risks:
         st.markdown(f"- {risk}")
+
 
 # 系統假設與資料來源
 with st.expander("系統假設與資料來源"):
