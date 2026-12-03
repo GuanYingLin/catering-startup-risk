@@ -17,7 +17,7 @@ import engine
 importlib.reload(engine)
 
 from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED,  # noqa: E402
-                    DISCLAIMER,
+                    DISCLAIMER, GLOSSARY,
                     FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME, MAX_WEEKLY_HOURS,
                     MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, OWNER_PAY_NOTE,
                     OWNER_ROLES, RAMP_DEFAULT,
@@ -509,8 +509,8 @@ with right2:
     for risk in r.risks:
         st.markdown(f"- {risk}")
 
-# 假設與資料來源
-with st.expander("假設與資料來源"):
+# 系統假設與資料來源
+with st.expander("系統假設與資料來源"):
     st.dataframe(pd.DataFrame(ASSUMPTIONS, columns=["類別", "項目", "數值", "來源與說明"]),
                  hide_index=True, width="stretch")
     st.caption("公開資料：政府統計；法規：現行法令與公告；設計假設：本工具的預設值，"
@@ -518,5 +518,14 @@ with st.expander("假設與資料來源"):
     st.caption(f"法規參數：2026 年基本工資月薪 {MIN_MONTHLY_WAGE_2026:,} 元、時薪 "
                f"{MIN_HOURLY_WAGE_2026} 元。安全邊際提示門檻 {MOS_THRESHOLD:.0%} 為設計預設值，"
                "非官方標準。")
+
+# 專有名詞：一般定義與本系統的差異
+with st.expander("專有名詞：一般定義與本系統的差異"):
+    st.caption("每個名詞分三部分：一般定義與來源、本系統怎麼算、兩者的差異與這樣設計的理由。")
+    for term, general, ours, why in GLOSSARY:
+        st.markdown(f"**{term}**\n"
+                    f"- 一般定義：{general}\n"
+                    f"- 本系統：{ours}\n"
+                    f"- 差異與理由：{why}")
 
 footer()
