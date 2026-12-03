@@ -17,7 +17,7 @@ import engine
 importlib.reload(engine)
 
 from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED,  # noqa: E402
-                    DISCLAIMER, GLOSSARY,
+                    DISCLAIMER, GLOSSARY, GLOSSARY_STATUS,
                     FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME, MAX_WEEKLY_HOURS,
                     MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, OWNER_PAY_NOTE,
                     OWNER_ROLES, RAMP_DEFAULT,
@@ -519,13 +519,13 @@ with st.expander("系統假設與資料來源"):
                f"{MIN_HOURLY_WAGE_2026} 元。安全邊際提示門檻 {MOS_THRESHOLD:.0%} 為設計預設值，"
                "非官方標準。")
 
-# 專有名詞：一般定義與本系統的差異
-with st.expander("專有名詞：一般定義與本系統的差異"):
-    st.caption("每個名詞分三部分：一般定義與來源、本系統怎麼算、兩者的差異與這樣設計的理由。")
-    for term, general, ours, why in GLOSSARY:
-        st.markdown(f"**{term}**\n"
-                    f"- 一般定義：{general}\n"
-                    f"- 本系統：{ours}\n"
-                    f"- 差異與理由：{why}")
+# 專有名詞：與一般定義的比較
+with st.expander("專有名詞：與一般定義的比較"):
+    counts = {s: sum(g[1] == s for g in GLOSSARY) for s in GLOSSARY_STATUS}
+    st.caption(f"共 {len(GLOSSARY)} 個名詞：" + "、".join(f"{s} {n} 個" for s, n in counts.items())
+               + "。調整的原因寫在「說明」欄。")
+    st.dataframe(pd.DataFrame(GLOSSARY, columns=["名詞", "與一般定義", "一般定義與來源",
+                                                 "本系統", "說明"]),
+                 hide_index=True, width="stretch")
 
 footer()
