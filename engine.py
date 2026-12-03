@@ -45,7 +45,18 @@ PT_MULTIPLIER = 1.20  # 兼職雇主法定負擔：依投保方式約 1.16–1.2
 FT_MONTHLY_HOURS = 176  # 正職每月工時（每週 40 小時 × 4.4 週）；老闆領月薪時也以此計
 WEEKS_PER_MONTH = 52 / 12  # 每週工時換算每月：一年 52 週 ÷ 12 個月（約 4.33 週）
 MAX_WEEKLY_HOURS = 40  # 勞動基準法第 30 條：每週正常工時上限（兼職同樣適用）；超過只提醒
-CAPITAL_RATE = 0.017  # 資金機會成本年利率：臺灣銀行一年期定期存款一般牌告固定利率（2026）
+# 資金機會成本：啟動資金如果不開店，改放 ETF 或定存每年能賺的報酬率（簡化為單利，每月 ＝ 資金 × 年報酬率 ÷ 12）
+# ETF：元大台灣50（0050）成立以來含息年化報酬約 10%（2023 年中報導）至 13%（2026 年初報導），
+#      隨截止日不同；取較低的 10%，對開店較嚴格。過去報酬不代表未來
+# 定存：臺灣銀行一年期定期存款一般牌告固定利率 1.70%（2026）
+CAPITAL_CHOICES = {
+    "台股 ETF（年報酬 10%）": 0.10,
+    "銀行定存（年利率 1.7%）": 0.017,
+}
+CAPITAL_RATE = CAPITAL_CHOICES["台股 ETF（年報酬 10%）"]  # 預設
+CAPITAL_RATE_SOURCE = ("ETF：元大台灣50（0050）成立以來含息年化報酬約 10%（2023 年中報導）至 13%"
+                       "（2026 年初報導），取較低的 10%，對開店較嚴格；過去報酬不代表未來。"
+                       "定存：臺灣銀行一年期定期存款一般牌告固定利率 1.70%（2026）")
 MOS_THRESHOLD = 0.20  # 安全邊際提示門檻：設計預設值，只用於風險說明，不影響結論
 
 SENSITIVITY_DROPS = (0.10, 0.20)  # 容錯情境（營業額少多少）：設計預設值
@@ -125,9 +136,9 @@ ASSUMPTIONS: list[tuple[str, str, str, str]] = [
     ("設計假設", "開店時薪與上班時薪", f"上班一個月以 {FT_MONTHLY_HOURS} 小時計",
      "開店時薪 ＝ 老闆每月實拿 ÷ 老闆每月在店工時；上班時薪 ＝ 去上班的月薪 ÷ "
      f"{FT_MONTHLY_HOURS} 小時。只比較時間，未計資金利息，完整比較看經濟淨利；不影響結論"),
-    ("設計假設", "資金機會成本年利率", f"{CAPITAL_RATE:.1%}",
-     "已查證：臺灣銀行一年期定期存款一般牌告固定利率 1.70%（2026）。"
-     "以定存利率代表啟動資金不開店時的報酬。可在進階設定調整"),
+    ("設計假設", "資金機會成本年報酬率", f"預設 {CAPITAL_RATE:.0%}（台股 ETF）",
+     "啟動資金如果不開店，改放 ETF 或定存的年報酬率，在進階設定選擇或自訂。" + CAPITAL_RATE_SOURCE
+     + "。簡化為單利：每月 ＝ 啟動資金 × 年報酬率 ÷ 12"),
     ("設計假設", "安全邊際提示門檻", f"{MOS_THRESHOLD:.0%}",
      "設計預設值，非官方標準；只用於風險說明，不影響結論"),
     ("設計假設", "容錯情境：營業額少", "、".join(f"−{d:.0%}" for d in SENSITIVITY_DROPS),
@@ -186,14 +197,18 @@ GLOSSARY: list[tuple[str, str, str, str, str]] = [
      "營業利益：扣除折舊後（經濟部經營實況調查）",
      "折舊前：不扣折舊；產業數字也加回折舊率",
      "裝潢設備已含在啟動資金，再扣折舊會重複計算"),
+    ("啟動資金", _NONE,
+     "泛指開店前投入的資金，各家範圍不一（常見：裝潢設備、頂讓金或加盟金、押金、周轉金）",
+     "開店前投入的全部資金，含周轉金；回本月數以它為目標",
+     "周轉金至少要撐過養店期最深的累計虧損，見「養店期與回本」逐月表的累計欄"),
     ("回本月數", _ADJ,
      "投資回收期：啟動資金 ÷ 每月淨利",
      "逐月累計，加入養店期與養店期的虧損",
      "更接近實際；作者門市直接相除 13.5 個月，含養店期 20.1 個月"),
     ("經濟淨利", _ADJ,
      "會計利潤 − 機會成本（經濟學）",
-     "老闆實拿 − 去上班的月薪 − 資金定存利息",
-     "比較開店和不開店；只扣利息、未扣設備耗損，只看穩定期；不影響結論"),
+     "老闆實拿 − 去上班的月薪 − 資金放 ETF（或定存）的報酬",
+     "比較開店和不開店；分成回本前（累計）與回本後（每月）；未扣設備耗損；不影響結論"),
     ("養店期", _NONE,
      "泛指開店初期營業額未達穩定的期間",
      f"預設 {RAMP_DEFAULT_MONTHS} 個月，營業額為穩定期的 "
@@ -298,6 +313,11 @@ class Result:
     cash_margin: float
     opportunity_cost: float
     economic_profit: float
+    capital_return: float  # 啟動資金每月的機會成本報酬 ＝ 資金 × 年報酬率 ÷ 12
+    pre_months: float  # 前期長度 ＝ 含養店期回本月數（無法回本時為 inf，沒有資金時為 0）
+    pre_economic: float  # 前期（開店到回本）累計經濟淨利；無法回本時為 nan
+    catch_up_months: float  # 開店累計贏過不開店的月數；追不上時為 inf
+    stable_roi: float  # 回本後每年營業淨利（折舊前）÷ 啟動資金；沒有資金時為 nan
     breakeven_revenue: float
     margin_of_safety: float
     total_hours: float
@@ -501,7 +521,8 @@ def evaluate(p: Plan) -> Result:
     # 4. 營業淨利（折舊前）、營業淨利率（折舊前）、經濟淨利
     cash_profit = contribution - fixed_cost
     cash_margin = _safe_div(cash_profit, revenue)
-    opportunity_cost = p.owner_alt_wage + p.capital * p.capital_rate / 12
+    capital_return = p.capital * p.capital_rate / 12
+    opportunity_cost = p.owner_alt_wage + capital_return
     owner_take = cash_profit + owner_salary  # 只加回月薪，不含法定負擔
     economic_profit = owner_take - opportunity_cost
 
@@ -551,6 +572,22 @@ def evaluate(p: Plan) -> Result:
     no_capital = p.capital <= 0 and cash_profit > 0
     payback_text = NO_CAPITAL_TEXT if no_capital else fmt_months(payback_months)
     stable_payback_text = NO_CAPITAL_TEXT if no_capital else fmt_months(stable_payback_months)
+
+    # 開店 vs 不開店：以回本月數分成前期（累計）與後期（每月）
+    # 前期累計營業淨利剛好拿回啟動資金，資金本身的報酬為 0，所以前期經濟淨利
+    # ＝ 月數 ×（老闆月薪 − 去上班月薪 − 資金每月報酬）；後期每月經濟淨利即 economic_profit
+    pre_months = 0.0 if p.capital <= 0 else payback_months
+    if math.isfinite(pre_months):
+        pre_economic = pre_months * (owner_salary - p.owner_alt_wage - capital_return)
+        if pre_economic >= 0:
+            catch_up_months = pre_months  # 回本時已經不輸不開店
+        elif economic_profit > 0:
+            catch_up_months = round(pre_months - pre_economic / economic_profit, 1)
+        else:
+            catch_up_months = float("inf")
+    else:
+        pre_economic, catch_up_months = float("nan"), float("inf")
+    stable_roi = _safe_div(cash_profit * 12, p.capital) if p.capital > 0 else float("nan")
 
     # 8. 成本結構
     food_total_rate = p.food_rate + p.packaging_rate
@@ -662,7 +699,7 @@ def evaluate(p: Plan) -> Result:
                      "人手可能不足以支撐預估營業額。")
     if economic_profit < 0:
         risks.append(f"經濟淨利為負：每月 {fmt_money(economic_profit)} 元，"
-                     "老闆開店每月實拿的錢，扣除去上班的月薪與資金利息後為負，不如去上班。")
+                     "老闆開店每月實拿的錢，扣除去上班的月薪與資金放 ETF（或定存）的報酬後為負，不如不開店。")
 
     # ---------------- 老闆不領薪水的提醒（只提醒，不影響結論） ----------------
     # 營業淨利包含老闆無償的勞動，和產業（多數有支薪的管理人力）比較會偏高；
@@ -691,7 +728,9 @@ def evaluate(p: Plan) -> Result:
         owner_monthly_hours=owner_monthly_hours, owner_hourly=owner_hourly,
         alt_hourly=alt_hourly,
         cash_profit=cash_profit, cash_margin=cash_margin, opportunity_cost=opportunity_cost,
-        economic_profit=economic_profit, breakeven_revenue=breakeven_revenue,
+        economic_profit=economic_profit, capital_return=capital_return, pre_months=pre_months,
+        pre_economic=pre_economic, catch_up_months=catch_up_months, stable_roi=stable_roi,
+        breakeven_revenue=breakeven_revenue,
         margin_of_safety=margin_of_safety, total_hours=total_hours, splh=splh,
         splh_breakeven=splh_breakeven, splh_healthy=splh_healthy,
         splh_industry=splh_industry, splh_strained=splh_strained, splh_zone=splh_zone,
@@ -725,6 +764,45 @@ def _num(x: float) -> str:
 def _rate(x: float) -> str:
     """比率顯示：最多兩位小數，去掉多餘的 0（35.75%、1.5%、33%）。"""
     return _num(x * 100) + "%"
+
+
+def open_vs_not(p: Plan, r: Result) -> tuple[str, list[tuple[str, float, float]], str]:
+    """開店 vs 不開店（去上班＋資金放 ETF 或定存），以回本月數分成前期與後期。
+
+    回傳（一句結論, 表格列 [(項目, 前期累計, 後期每月)], 資金報酬率說明）。
+    無法回本時表格為空。
+    """
+    T = r.pre_months
+    if not math.isfinite(T):
+        return ("營運不賺錢、無法回本，開店追不上不開店。", [], "")
+    if p.capital <= 0:
+        headline = (f"沒有啟動資金：每月經濟淨利 {fmt_yuan(r.economic_profit)}，"
+                    + ("開店比不開店划算。" if r.economic_profit > 0 else "開店不如不開店。"))
+    elif not math.isfinite(r.catch_up_months):
+        headline = (f"回本後每月經濟淨利 {fmt_yuan(r.economic_profit)}，不大於 0，"
+                    "開店一直追不上「不開店：去上班＋資金放 ETF（或定存）」。")
+    elif r.catch_up_months <= T:
+        headline = f"回本（第 {fmt_months(T)}）時，開店就已經不輸給不開店。"
+    else:
+        headline = (f"開店要到第 **{fmt_months(r.catch_up_months)}**，累積的錢才贏過"
+                    f"「不開店：去上班＋資金放 ETF（或定存）」；回本在第 {fmt_months(T)}。")
+    rows = [
+        ("營業淨利（折舊前）", p.capital if p.capital > 0 else 0.0, r.cash_profit),
+        ("− 拿回啟動資金", -p.capital if p.capital > 0 else 0.0, 0.0),
+    ]
+    if r.owner_paid:
+        rows.append(("＋ 老闆月薪", r.owner_salary_addback * T, r.owner_salary_addback))
+    rows += [
+        ("− 去上班的月薪", -p.owner_alt_wage * T, -p.owner_alt_wage),
+        ("− 資金放 ETF（或定存）的報酬", -r.capital_return * T, -r.capital_return),
+        ("＝ 經濟淨利", r.pre_economic, r.economic_profit),
+    ]
+    roi = ""
+    if p.capital > 0:
+        roi = (f"資金報酬率：前期開店剛好拿回本金，報酬 0%；同期間資金放 ETF（或定存）約 "
+               f"{p.capital_rate * T / 12:.1%}。後期開店每年營業淨利約為啟動資金的 "
+               f"{r.stable_roi:.0%}，ETF（或定存）為每年 {p.capital_rate:.1%}。")
+    return headline, rows, roi
 
 
 def calculation_details(p: Plan, r: Result) -> list[tuple[str, list[str]]]:
@@ -778,8 +856,8 @@ def calculation_details(p: Plan, r: Result) -> list[tuple[str, list[str]]]:
 
     opportunity = [
         f"老闆去上班的月薪：{fmt_yuan(p.owner_alt_wage)}",
-        f"資金利息：啟動資金 {fmt_yuan(p.capital)} × 年利率 {_rate(p.capital_rate)} ÷ 12 = "
-        f"{fmt_yuan(p.capital * p.capital_rate / 12)}",
+        f"資金報酬（不開店改放 ETF 或定存）：啟動資金 {fmt_yuan(p.capital)} × 年報酬率 "
+        f"{_rate(p.capital_rate)} ÷ 12 = {fmt_yuan(r.capital_return)}",
     ]
     if r.owner_paid:
         opportunity += [

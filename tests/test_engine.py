@@ -11,8 +11,9 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from engine import (CASES, EXAMPLE_STORE, NO_CAPITAL_TEXT, OWNER_ROLES, VERDICTS,  # noqa: E402
-                    Plan, calculation_details, default_ramp, evaluate, fmt_money, fmt_months)
+from engine import (CAPITAL_CHOICES, CASES, EXAMPLE_STORE, NO_CAPITAL_TEXT,  # noqa: E402
+                    OWNER_ROLES, VERDICTS, Plan, calculation_details, default_ramp, evaluate,
+                    fmt_money, fmt_months, open_vs_not)
 
 
 @pytest.fixture
@@ -22,7 +23,7 @@ def example() -> Plan:
 
 @pytest.fixture
 def unpaid_owner(example) -> Plan:
-    """作者門市改為老闆不領薪水、正職 45,000 與 40,000 兩人（營業淨利 69,132、經濟淨利 19,857）。"""
+    """作者門市改為老闆不領薪水、正職 45,000 與 40,000 兩人（營業淨利 69,132、經濟淨利 13,632）。"""
     return replace(example, owner_role=OWNER_ROLES[0], owner_salary=0, ft_salaries=[45_000, 40_000])
 
 
@@ -45,9 +46,9 @@ def test_example_acceptance_numbers(example):
     assert fmt_money(r.splh_healthy) == "797"
     assert fmt_money(r.splh_strained) == "1,259"
     assert r.splh_zone == "健康"
-    assert fmt_money(r.opportunity_cost) == "49,275"  # 老闆去上班月薪 48,000 + 資金利息 1,275
+    assert fmt_money(r.opportunity_cost) == "55,500"  # 老闆去上班月薪 48,000 + 資金放 ETF 7,500
     assert fmt_money(r.owner_take) == "111,732"  # 營業淨利 66,732 + 老闆月薪 45,000
-    assert fmt_money(r.economic_profit) == "62,457"
+    assert fmt_money(r.economic_profit) == "56,232"
     assert fmt_money(r.owner_hourly) == "635" and fmt_money(r.alt_hourly) == "273"
     assert r.verdict == "可行"
     assert r.verdict_sentence == "可行：三項檢查全部通過"
@@ -229,10 +230,11 @@ def test_calculation_details(example):
     assert "合計：180,117 元" in d["固定成本"]
     assert any(line.endswith("= 66,732 元") for line in d["固定成本"])
     assert "老闆去上班的月薪：48,000 元" in d["機會成本"]
-    assert "資金利息：啟動資金 900,000 元 × 年利率 1.7% ÷ 12 = 1,275 元" in d["機會成本"]
+    assert ("資金報酬（不開店改放 ETF 或定存）：啟動資金 900,000 元 × 年報酬率 10% ÷ 12 = "
+            "7,500 元") in d["機會成本"]
     assert "老闆領的薪水（加回）：45,000 元（只加回月薪，不含法定負擔）" in d["機會成本"]
-    assert ("合計：49,275 元；經濟淨利 ＝ 營業淨利 66,732 元 ＋ 老闆月薪 45,000 元 − 機會成本 "
-            "49,275 元 = 62,457 元") in d["機會成本"]
+    assert ("合計：55,500 元；經濟淨利 ＝ 營業淨利 66,732 元 ＋ 老闆月薪 45,000 元 − 機會成本 "
+            "55,500 元 = 56,232 元") in d["機會成本"]
     splh = " ".join(d["SPLH 四個門檻"])
     for value in ("= 890 元", "= 649 元", "= 797 元", "= 851 元", "= 1,259 元"):
         assert value in splh
@@ -275,7 +277,7 @@ def test_owner_paid_adds_salary_back(unpaid_owner):
     assert fmt_money(r.cash_profit) == "69,132"
     assert math.isclose(r.total_hours, base.total_hours)  # 老闆以 176 小時計，不重複
     assert fmt_money(r.owner_take) == "114,132"
-    assert fmt_money(r.economic_profit) == "64,857"
+    assert fmt_money(r.economic_profit) == "58,632"
     assert r.verdict == base.verdict and r.payback_months == base.payback_months
     assert all(c.passed for c in r.legal_checks)
 
@@ -288,7 +290,7 @@ def test_owner_salary_below_minimum_wage_not_flagged(example):
 def test_owner_unpaid_salary_ignored_and_hours_counted(unpaid_owner):
     p = replace(unpaid_owner, owner_salary=99_999, owner_weekly_hours=40)
     r = evaluate(p)
-    assert fmt_money(r.economic_profit) == "19,857"
+    assert fmt_money(r.economic_profit) == "13,632"
     assert math.isclose(r.owner_monthly_hours, 40 * 52 / 12)
     assert math.isclose(r.total_hours, evaluate(unpaid_owner).total_hours + 40 * 52 / 12)
 
@@ -314,9 +316,52 @@ def test_owner_paid_calculation_details(example):
     d = dict(calculation_details(p, evaluate(p)))
     assert "老闆：45,000 元 × 1.20 = 54,000 元" in d["人事"]
     assert any("老闆領的薪水（加回）：45,000 元" in line for line in d["機會成本"])
-    assert any(line.endswith("= 64,857 元") for line in d["機會成本"])
+    assert any(line.endswith("= 58,632 元") for line in d["機會成本"])
 
 
 def test_invalid_owner_role_rejected(example):
     with pytest.raises(ValueError):
         evaluate(replace(example, owner_role="合夥"))
+
+
+# ---------------------------------------------------------------------------
+# 開店 vs 不開店：資金機會成本（ETF／定存）與回本前後
+# ---------------------------------------------------------------------------
+
+def test_open_vs_not_example(example):
+    """作者門市、資金放 ETF 10%：前期 20.1 個月累計落後 211,050 元，第 23.9 個月追平。"""
+    r = evaluate(example)
+    assert fmt_money(r.capital_return) == "7,500"
+    assert r.pre_months == 20.1
+    assert fmt_money(r.pre_economic) == "-211,050"
+    assert r.catch_up_months == 23.9
+    assert round(r.stable_roi, 2) == 0.89
+    headline, rows, roi = open_vs_not(example, r)
+    assert "第 **23.9 個月**" in headline and "回本在第 20.1 個月" in headline
+    pre = {name: v for name, v, _ in rows}
+    post = {name: v for name, _, v in rows}
+    assert fmt_money(sum(v for name, v in pre.items() if name != "＝ 經濟淨利")) == "-211,050"
+    assert fmt_money(sum(v for name, v in post.items() if name != "＝ 經濟淨利")) == "56,232"
+    assert "16.8%" in roi and "89%" in roi
+
+
+def test_deposit_choice_keeps_old_numbers(example):
+    """改選定存 1.7%：經濟淨利回到原本的 62,457 元。"""
+    r = evaluate(replace(example, capital_rate=CAPITAL_CHOICES["銀行定存（年利率 1.7%）"]))
+    assert fmt_money(r.capital_return) == "1,275"
+    assert fmt_money(r.economic_profit) == "62,457"
+
+
+def test_open_vs_not_edge_cases(example):
+    # 無法回本：沒有表格
+    r = evaluate(replace(example, rent=200_000))
+    headline, rows, _ = open_vs_not(replace(example, rent=200_000), r)
+    assert rows == [] and "無法回本" in headline and math.isnan(r.pre_economic)
+    # 回本後經濟淨利不大於 0：追不上
+    p = replace(example, owner_alt_wage=200_000)
+    r = evaluate(p)
+    assert r.catch_up_months == float("inf") and "追不上" in open_vs_not(p, r)[0]
+    # 沒有啟動資金：前期為 0，直接看每月經濟淨利
+    p = replace(example, capital=0)
+    r = evaluate(p)
+    assert r.pre_months == 0 and r.pre_economic == 0 and "沒有啟動資金" in open_vs_not(p, r)[0]

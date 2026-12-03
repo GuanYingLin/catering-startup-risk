@@ -16,13 +16,14 @@ import engine
 # 每次執行都重新載入 engine，確保用的是最新版本
 importlib.reload(engine)
 
-from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CASES, DATA_UPDATED,  # noqa: E402
+from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CAPITAL_CHOICES, CAPITAL_RATE_SOURCE,  # noqa: E402
+                    CASES, DATA_UPDATED,
                     DISCLAIMER, GLOSSARY, GLOSSARY_STATUS,
                     FT_MONTHLY_HOURS, GITHUB_URL, INDUSTRY_MARGIN_NAME, MAX_WEEKLY_HOURS,
                     MIN_HOURLY_WAGE_2026, MIN_MONTHLY_WAGE_2026, MOS_THRESHOLD, OWNER_PAY_NOTE,
                     OWNER_ROLES, RAMP_DEFAULT,
                     RAMP_MAX_MONTHS, SPLH_ZONES, TAX_RATES, VERDICTS, Plan, calculation_details,
-                    evaluate, fmt_money, fmt_yuan, pct_text)
+                    evaluate, fmt_money, fmt_yuan, open_vs_not, pct_text)
 
 st.set_page_config(page_title="餐飲個店創業前財務風險評估", layout="wide")
 
@@ -259,9 +260,16 @@ with st.sidebar:
             cols[i % 3].number_input(f"第 {i + 1} 月（%）", 0.0, 100.0, step=5.0, key=key)
 
     with st.expander("進階設定"):
-        st.number_input("資金機會成本年利率（%）", 0.0, 20.0, step=0.1, key="capital_rate",
-                        help="啟動資金如果不拿來開店、改放銀行，每年大約能賺的利率。"
-                             "預設為臺灣銀行一年期定期存款一般牌告固定利率 1.70%（2026）。")
+        capital_custom = "自訂"
+        capital_choice = st.selectbox(
+            "不開店時，啟動資金放哪裡？", [*CAPITAL_CHOICES, capital_custom], key="capital_choice",
+            help="用來算經濟淨利的資金機會成本：不開店時，這筆錢每年能賺多少。"
+                 + CAPITAL_RATE_SOURCE + "。")
+        if capital_choice == capital_custom:
+            st.number_input("自訂年報酬率（%）", 0.0, 50.0, step=0.1, key="capital_rate")
+            capital_rate_pct = st.session_state.capital_rate
+        else:
+            capital_rate_pct = CAPITAL_CHOICES[capital_choice] * 100
         st.number_input("正職法定負擔倍數", 1.0, 2.0, step=0.01, key="ft_multiplier",
                         help="雇主除了薪水，還要負擔勞保、健保、勞退、職保。"
                              "1.20 代表每付 100 元薪水，店家實際成本約 120 元。")
@@ -286,7 +294,7 @@ plan = Plan(
     rent=ss.rent, utilities=ss.utilities, other_fixed=ss.other_fixed,
     capital=ss.capital, contract_years=ss.contract_years, owner_alt_wage=ss.owner_alt_wage,
     ramp=[ss[f"ramp_{i}"] / 100 for i in range(ramp_months)],
-    capital_rate=ss.capital_rate / 100,
+    capital_rate=capital_rate_pct / 100,
     ft_multiplier=ss.ft_multiplier, pt_multiplier=ss.pt_multiplier,
 )
 
@@ -414,7 +422,7 @@ with st.expander("月損益表：每月賺多少、開店划不划算"):
                  width="stretch")
     st.caption("變動成本：食材、包材、外送抽成、營業稅，跟著營業額等比例增減。"
                "人事：員工薪資含勞健保等法定負擔。水電與其他：水電瓦斯與其他固定費用。"
-               "機會成本：老闆去上班的月薪與啟動資金的利息。"
+               "機會成本：老闆去上班的月薪，與啟動資金放 ETF（或定存）每月的報酬。"
                "邊際貢獻：營業額扣掉變動成本後，拿來支付人事、租金等固定費用的錢；"
                f"邊際貢獻率 {r.cm_rate:.2%}，代表每 100 元營業額留下 {r.cm_rate * 100:.1f} 元。"
                "經濟淨利大於 0，代表開店比去上班划算。採現金基礎，不攤提啟動資金。")
@@ -432,7 +440,24 @@ with st.expander("月損益表：每月賺多少、開店划不划算"):
         else:
             text += "。"
         st.markdown(text)
-        st.caption("只比較時間，未計資金利息；完整比較看經濟淨利。此項不影響結論。")
+        st.caption("只比較時間，未計資金報酬；完整比較看經濟淨利。此項不影響結論。")
+
+# 開店 vs 不開店：回本前後
+with st.expander("開店 vs 不開店：回本前後差多少"):
+    st.caption("不開店＝去上班＋啟動資金放 ETF（或定存，可在進階設定切換）。"
+               "以回本月數分成兩段：前期看開店到回本的累計，後期看回本後每個月。")
+    headline, ovn_rows, roi_note = open_vs_not(plan, r)
+    st.markdown(headline)
+    if ovn_rows:
+        ovn = pd.DataFrame(ovn_rows, columns=["項目", "前期累計（元）", "後期每月（元）"])
+        st.dataframe(ovn.style.format({c: fmt_money for c in ovn.columns[1:]}),
+                     hide_index=True, width="stretch", height=35 * (len(ovn) + 1) + 3)
+        st.caption(f"前期：開店到回本（{r.payback_text}）；後期：回本之後。")
+        st.caption("前期累計的營業淨利剛好拿回啟動資金，所以前期的經濟淨利，"
+                   "就是老闆月薪減掉去上班的月薪與資金報酬。資金報酬簡化為單利。"
+                   "未扣設備耗損；此項不影響結論。")
+    if roi_note:
+        st.caption(roi_note)
 
 # 成本結構明細（長條圖的數字）
 with st.expander("成本結構：哪一項成本比業界高"):
