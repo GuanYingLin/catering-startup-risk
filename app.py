@@ -117,8 +117,15 @@ for _k, _v in ui_values().items():
     st.session_state.setdefault(_k, _v)
 
 
+FEEDBACK_URL = "https://forms.gle/6ZztwHHDLfdjYsfz5"  # 三個工具共用的「工具使用回饋與許願池」Google 表單
+FEEDBACK_LABEL = "意見回饋與功能許願"
+
+
 def footer():
     """頁尾：作者、GitHub、資料更新日期、免責聲明。"""
+    st.divider()
+    st.link_button(FEEDBACK_LABEL, FEEDBACK_URL)
+    st.caption("想要新功能、發現算錯，或願意匿名分享實際數字，都可以填。回饋僅供工具優化與統計研究使用。")
     st.divider()
     st.caption(f"作者：{AUTHOR}｜GitHub：[{GITHUB_URL.removeprefix('https://')}]({GITHUB_URL})"
                f"｜資料更新：{DATA_UPDATED}")

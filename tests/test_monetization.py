@@ -162,4 +162,5 @@ def test_app_shows_cta_with_live_links(monkeypatch):
     cfg = monetization.load_config()["offers"]
     buttons = {b.proto.label: b.proto.url for b in at.get("link_button")}
     assert buttons == {cfg["lead_checklist"]["title"]: cfg["lead_checklist"]["url"],
-                       cfg["b0_consult"]["title"]: cfg["b0_consult"]["url"]}
+                       cfg["b0_consult"]["title"]: cfg["b0_consult"]["url"],
+                       "意見回饋與功能許願": "https://forms.gle/6ZztwHHDLfdjYsfz5"}
