@@ -1,0 +1,53 @@
+{
+  "_說明": "網頁底部 CTA 區塊的設定。url 留空的項目不會顯示；全部留空時整個區塊不顯示。url 可用 {source} 帶入結論代碼（例如 Google 表單預填的來源欄位），只帶結論代碼，不帶任何試算數字。本機預覽：MONETIZATION_PREVIEW=1 streamlit run app.py，沒有 url 的項目也會以停用按鈕顯示。",
+  "section_title": "下一步：作者提供的資源",
+  "disclosure": "【作者自有服務】以下是作者提供的免費資源與服務，和上方試算結果分開；試算的計算與結論不受任何商業考量影響。試算結果僅供參考，不構成投資或財務建議。",
+  "privacy_note": "本工具不儲存大家輸入的任何數字。",
+  "author_bio": "",
+  "b0_weekly_slots": 5,
+  "verdict_codes": {
+    "不可行": "catering_not_viable",
+    "不建議": "catering_not_advised",
+    "可行，但獲利偏低": "catering_low_margin",
+    "可行": "catering_viable"
+  },
+  "offers": {
+    "b0_consult": {
+      "tier": "B0",
+      "title": "申請免費 20 分鐘開店數字健檢（每週 {weekly_slots} 名）",
+      "url": ""
+    },
+    "lead_checklist": {
+      "tier": "L1",
+      "title": "免費下載：開店前 30 項財務檢查清單",
+      "url": ""
+    },
+    "flagship_waitlist": {
+      "tier": "旗艦",
+      "title": "加入《小店廚房損益系統》候補名單",
+      "url": ""
+    }
+  },
+  "by_verdict": {
+    "不可行": {
+      "message": "這次試算的營業淨利（折舊前）每月 {cash_profit} 元，第 1 項「營運是否賺錢」沒有通過。簽租約、付裝潢之前，先把方案數字整理一遍。",
+      "primary": "b0_consult",
+      "secondary": "lead_checklist"
+    },
+    "不建議": {
+      "message": "{payback_clause}。最常見的槓桿是租金、外送占比和人力配置，三項各差多少，可以在免費健檢時逐項試算。",
+      "primary": "b0_consult",
+      "secondary": "flagship_waitlist"
+    },
+    "可行，但獲利偏低": {
+      "message": "這次試算的營業淨利率（折舊前）{cash_margin}。食材成本率每降 1 個百分點，以這次試算的營業額估，每月營業淨利多 {revenue_1pct} 元，一年約 {revenue_1pct_year} 元。哪幾道菜拉高了成本，可以用食譜成本卡與菜單工程找出來。",
+      "primary": "flagship_waitlist",
+      "secondary": "b0_consult"
+    },
+    "可行": {
+      "message": "三項檢查都通過。開店前，再用 30 項清單做最後一次確認。",
+      "primary": "lead_checklist",
+      "secondary": "flagship_waitlist"
+    }
+  }
+}

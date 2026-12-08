@@ -4,6 +4,7 @@
 """
 import importlib
 import math
+import os
 from dataclasses import asdict
 
 import altair as alt
@@ -11,10 +12,15 @@ import pandas as pd
 import streamlit as st
 
 import engine
+import monetization
 
 # Streamlit 更新程式時只重跑 app.py，可能沿用記憶體裡舊版的 engine，造成 ImportError；
 # 每次執行都重新載入 engine，確保用的是最新版本
 importlib.reload(engine)
+importlib.reload(monetization)
+
+# 本機預覽 CTA 文案：MONETIZATION_PREVIEW=1 時，連結未設定的項目也顯示（停用按鈕）
+CTA_PREVIEW = os.environ.get("MONETIZATION_PREVIEW") == "1"
 
 from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CAPITAL_CHOICES, CAPITAL_RATE_SOURCE,  # noqa: E402
                     CASES, DATA_UPDATED,
@@ -112,6 +118,9 @@ def footer():
     st.divider()
     st.caption(f"作者：{AUTHOR}｜GitHub：[{GITHUB_URL.removeprefix('https://')}]({GITHUB_URL})"
                f"｜資料更新：{DATA_UPDATED}")
+    bio = monetization.load_config().get("author_bio")
+    if bio:  # 作者簡介（資歷用語確認前留空，不顯示）
+        st.caption(bio)
     st.caption(DISCLAIMER)
 
 
@@ -551,5 +560,25 @@ with st.expander("專有名詞：與一般定義的比較"):
     st.dataframe(pd.DataFrame(GLOSSARY, columns=["名詞", "與一般定義", "一般定義與來源",
                                                  "本系統", "說明"]),
                  hide_index=True, width="stretch")
+
+# ===========================================================================
+# 延伸資源（CTA）：放在所有試算結果之後，設定見 monetization.json
+# ===========================================================================
+cta_config = monetization.load_config()
+cta = monetization.build_cta(r, cta_config, preview=CTA_PREVIEW)
+if cta:
+    st.divider()
+    st.subheader(cta_config["section_title"])
+    st.caption(cta_config["disclosure"])
+    st.markdown(cta.message)
+    for offer, primary in ((cta.primary, True), (cta.secondary, False)):
+        if offer is None:
+            continue
+        if offer.url:
+            st.link_button(offer.title, offer.url, type="primary" if primary else "secondary")
+        else:  # 只有本機預覽會走到這裡
+            st.button(f"{offer.title}（連結待設定）", disabled=True, key=f"cta_{offer.key}",
+                      type="primary" if primary else "secondary")
+    st.caption(cta_config["privacy_note"])
 
 footer()
