@@ -46,7 +46,6 @@ def placeholders(r: Result, config: dict) -> dict:
         "revenue_1pct": fmt_money(one_pct),
         "revenue_1pct_year": fmt_money(one_pct * 12),
         "payback_clause": payback_clause,
-        "weekly_slots": config.get("b0_weekly_slots", ""),
     }
 
 

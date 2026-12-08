@@ -3,6 +3,7 @@
 執行：python -m pytest
 """
 import copy
+import json
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -69,6 +70,14 @@ def test_no_cta_while_urls_are_empty(example, blank_config):
         assert monetization.build_cta(evaluate(plan), blank_config) is None
 
 
+def test_only_two_exits():
+    """網頁底部只有兩個出口：30 項清單、健檢申請；不再有旗艦預購。"""
+    cfg = monetization.load_config()
+    assert set(cfg["offers"]) == {"lead_checklist", "b0_consult"}
+    assert "uVZ3zguv5G9VPLE98" not in json.dumps(cfg, ensure_ascii=False)
+    assert "預購" not in json.dumps(cfg, ensure_ascii=False)
+
+
 def test_live_config_urls_are_https():
     for offer in monetization.load_config()["offers"].values():
         assert offer["url"].startswith("https://")
@@ -81,9 +90,9 @@ def test_preview_shows_offers_without_urls(example, blank_config):
 
 @pytest.mark.parametrize("verdict, primary, secondary", [
     ("不可行", "b0_consult", "lead_checklist"),
-    ("不建議", "b0_consult", "flagship_waitlist"),
-    ("可行，但獲利偏低", "flagship_waitlist", "b0_consult"),
-    ("可行", "lead_checklist", "flagship_waitlist"),
+    ("不建議", "b0_consult", "lead_checklist"),
+    ("可行，但獲利偏低", "b0_consult", "lead_checklist"),
+    ("可行", "lead_checklist", "b0_consult"),
 ])
 def test_offers_follow_verdict(example, config, verdict, primary, secondary):
     cta = monetization.build_cta(evaluate(verdict_plans(example)[verdict]), config)
@@ -144,7 +153,7 @@ def _texts(at) -> str:
 
 
 def test_app_shows_cta_with_live_links(monkeypatch):
-    """作者門市為「可行」：主推 30 項清單，次推創始預購候補，用正式連結。"""
+    """作者門市為「可行」：主推 30 項清單，次推健檢申請，用正式連結。"""
     at = _run_app(monkeypatch, preview=False)
     assert not at.exception
     text = _texts(at)
@@ -153,4 +162,4 @@ def test_app_shows_cta_with_live_links(monkeypatch):
     cfg = monetization.load_config()["offers"]
     buttons = {b.proto.label: b.proto.url for b in at.get("link_button")}
     assert buttons == {cfg["lead_checklist"]["title"]: cfg["lead_checklist"]["url"],
-                       cfg["flagship_waitlist"]["title"]: cfg["flagship_waitlist"]["url"]}
+                       cfg["b0_consult"]["title"]: cfg["b0_consult"]["url"]}
