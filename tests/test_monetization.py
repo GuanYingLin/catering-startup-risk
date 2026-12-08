@@ -30,6 +30,15 @@ def config() -> dict:
     return cfg
 
 
+@pytest.fixture
+def blank_config() -> dict:
+    """正式設定檔，但所有連結清空（模擬表單尚未建立）。"""
+    cfg = copy.deepcopy(monetization.load_config())
+    for offer in cfg["offers"].values():
+        offer["url"] = ""
+    return cfg
+
+
 def verdict_plans(example: Plan) -> dict:
     """作者門市改一個欄位，得到四種結論。"""
     return {
@@ -54,16 +63,19 @@ def test_verdict_plans_are_what_tests_assume(example):
         assert evaluate(plan).verdict == verdict
 
 
-def test_no_cta_while_urls_are_empty(example):
-    """表單連結還沒設定前，網頁上不出現任何 CTA。"""
-    cfg = monetization.load_config()
+def test_no_cta_while_urls_are_empty(example, blank_config):
+    """表單連結還沒設定時，網頁上不出現任何 CTA。"""
     for plan in verdict_plans(example).values():
-        assert monetization.build_cta(evaluate(plan), cfg) is None
+        assert monetization.build_cta(evaluate(plan), blank_config) is None
 
 
-def test_preview_shows_offers_without_urls(example):
-    cfg = monetization.load_config()
-    cta = monetization.build_cta(evaluate(example), cfg, preview=True)
+def test_live_config_urls_are_https():
+    for offer in monetization.load_config()["offers"].values():
+        assert offer["url"].startswith("https://")
+
+
+def test_preview_shows_offers_without_urls(example, blank_config):
+    cta = monetization.build_cta(evaluate(example), blank_config, preview=True)
     assert cta.primary.key == "lead_checklist" and cta.primary.url == ""
 
 
@@ -131,15 +143,14 @@ def _texts(at) -> str:
     return "\n".join(e.value for e in [*at.markdown, *at.caption, *at.subheader])
 
 
-def test_app_hides_cta_without_urls(monkeypatch):
+def test_app_shows_cta_with_live_links(monkeypatch):
+    """作者門市為「可行」：主推 30 項清單，次推創始預購候補，用正式連結。"""
     at = _run_app(monkeypatch, preview=False)
-    assert not at.exception
-    assert "下一步：作者提供的資源" not in _texts(at)
-
-
-def test_app_preview_shows_cta(monkeypatch):
-    at = _run_app(monkeypatch, preview=True)
     assert not at.exception
     text = _texts(at)
     assert "下一步：作者提供的資源" in text and "【作者自有服務】" in text
-    assert any("連結待設定" in b.label for b in at.button)
+    assert "連結待設定" not in text
+    cfg = monetization.load_config()["offers"]
+    buttons = {b.proto.label: b.proto.url for b in at.get("link_button")}
+    assert buttons == {cfg["lead_checklist"]["title"]: cfg["lead_checklist"]["url"],
+                       cfg["flagship_waitlist"]["title"]: cfg["flagship_waitlist"]["url"]}

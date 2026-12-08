@@ -1,5 +1,5 @@
 {
-  "_說明": "網頁底部 CTA 區塊的設定。url 留空的項目不會顯示；全部留空時整個區塊不顯示。url 可用 {source} 帶入結論代碼（例如 Google 表單預填的來源欄位），只帶結論代碼，不帶任何試算數字。本機預覽：MONETIZATION_PREVIEW=1 streamlit run app.py，沒有 url 的項目也會以停用按鈕顯示。",
+  "_說明": "網頁底部 CTA 區塊的設定。url 留空的項目不會顯示；全部留空時整個區塊不顯示。url 可用 {source} 帶入結論代碼（例如 Google 表單預填的來源欄位），只帶結論代碼，不帶任何試算數字；目前用 forms.gle 短網址，沒有帶來源。本機預覽：MONETIZATION_PREVIEW=1 streamlit run app.py，沒有 url 的項目也會以停用按鈕顯示。",
   "section_title": "下一步：作者提供的資源",
   "disclosure": "【作者自有服務】以下是作者提供的免費資源與服務，和上方試算結果分開；試算的計算與結論不受任何商業考量影響。試算結果僅供參考，不構成投資或財務建議。",
   "privacy_note": "本工具不儲存大家輸入的任何數字。",
@@ -14,18 +14,18 @@
   "offers": {
     "b0_consult": {
       "tier": "B0",
-      "title": "申請免費 20 分鐘開店數字健檢（每週 {weekly_slots} 名）",
-      "url": ""
+      "title": "申請免費 20 分鐘小店營運成本健檢（每週 {weekly_slots} 名）",
+      "url": "https://forms.gle/dtLPnzsdxgLen1FSA"
     },
     "lead_checklist": {
       "tier": "L1",
-      "title": "免費下載：開店前 30 項財務檢查清單",
-      "url": ""
+      "title": "免費領取：開店前 30 項成本避坑清單",
+      "url": "https://forms.gle/CfNePhc9WovXyZAY7"
     },
     "flagship_waitlist": {
       "tier": "旗艦",
-      "title": "加入《小店廚房損益系統》候補名單",
-      "url": ""
+      "title": "加入《小店廚房損益系統》創始預購候補",
+      "url": "https://forms.gle/uVZ3zguv5G9VPLE98"
     }
   },
   "by_verdict": {
