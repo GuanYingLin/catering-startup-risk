@@ -7,6 +7,8 @@ import math
 import os
 from dataclasses import asdict
 
+from pathlib import Path
+
 import altair as alt
 import pandas as pd
 import streamlit as st
@@ -32,6 +34,8 @@ from engine import (ASSUMPTIONS, AUTHOR, BENCHMARKS, CAPITAL_CHOICES, CAPITAL_RA
                     evaluate, fmt_money, fmt_yuan, open_vs_not, pct_text)
 
 st.set_page_config(page_title="餐飲個店創業前財務風險評估", layout="wide")
+# 深黑極簡數據風：底色與文字色在 .streamlit/config.toml，補充樣式在 theme.css
+st.html(f"<style>{Path(__file__).with_name('theme.css').read_text(encoding='utf-8')}</style>")
 
 PCT_KEYS = {"food_rate", "packaging_rate", "delivery_share", "delivery_commission",
             "capital_rate"}
@@ -43,8 +47,8 @@ FMT_INT = "%.0f"  # 金額、人數：不顯示小數
 FMT_1 = "%.1f"  # 天數、工時、租約年數：一位小數
 
 # 「成本結構與產業平均」長條圖配色（配合簡報替換時只改這兩個）
-COLOR_PLAN = "#1F5C46"  # 本計畫：深綠（與簡報強調色一致）
-COLOR_BENCHMARK = "#948E82"  # 產業平均：暖灰
+COLOR_PLAN = "#38BDF8"  # 本計畫：亮青（深黑極簡數據風的強調色）
+COLOR_BENCHMARK = "#6B7280"  # 產業平均：中灰
 
 # 輸入欄位上限：設計預設值，只為擋掉明顯打錯的數字（例如多打幾個 0）
 INPUT_MAX = {
